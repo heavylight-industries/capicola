@@ -45,3 +45,18 @@ target_compile_options(blend_render PRIVATE -O2 -Wall -Wextra)
 add_executable(diffuse_render diffuse_render.cpp)
 target_include_directories(diffuse_render PRIVATE "${CMAKE_SOURCE_DIR}/lib")
 target_compile_options(diffuse_render PRIVATE -O2 -Wall -Wextra)
+
+# Compile the real audio engine; only hardware timing and section placement
+# are stubbed. Identical stereo input must survive concurrent slice requests.
+find_package(Threads REQUIRED)
+add_executable(audio_engine_tests
+    audio_engine_tests.cpp
+    "${CMAKE_SOURCE_DIR}/src/audio/audio_engine.cpp")
+target_include_directories(audio_engine_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/stubs"
+    "${CMAKE_SOURCE_DIR}/src/audio"
+    "${CMAKE_SOURCE_DIR}/src/hal"
+    "${CMAKE_SOURCE_DIR}/lib")
+target_compile_options(audio_engine_tests PRIVATE -O1 -Wall -Wextra)
+target_link_libraries(audio_engine_tests PRIVATE Threads::Threads)
+add_test(NAME audio_engine COMMAND audio_engine_tests)
