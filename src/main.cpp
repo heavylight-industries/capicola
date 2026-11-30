@@ -210,30 +210,39 @@ static AlchemyLabV2                 hw;
 static AlchemyLabAudio::AudioEngine engine;
 
 
-/* Trig 1 / Env 1 as CV inputs (CV 2, CV 3), and what Trig 2 / Env 2 carry
- * then (jack_routing.h). Options fields, so they ride presets; OnPoll applies
- * them to the jacks whenever they change, whoever changed them. */
-static jacks::Options jackOpts;
+/* What each of the six CV jacks does (jack_routing.h). Options fields, so they
+ * ride presets; OnPoll applies them to the jacks whenever they change, whoever
+ * changed them. */
+static jacks::Options      jackOpts;
+static jacks::OutputDriver jackOutputs;
+static jacks::SliceInputs  sliceInputs;
 
 /* ── Mod routing (replaces CvMatrix) ─────────────────────────────────────
- * Each perf pot picks its modulation source — input follower, output follower,
- * the CV IN jack, and with the jacks flipped, CV 2 and CV 3 — and takes its
- * bipolar depth from the depth view, crossfading on a switch. A CvSource
- * because two of the sources are internal engine signals. */
+ * Each perf pot picks its modulation source — the followers' signals and every
+ * jack set to Wheel source — and takes its bipolar depth from the depth view,
+ * crossfading on a switch. A jack assigned straight to a knob adds on top, 5 V
+ * the knob's full range, no depth. A CvSource because most of the sources are
+ * internal engine signals. */
 class ModRouter : public CvSource
 {
   public:
     /* Source ids, stored per pot in presets: append only (0..4 as 1.2 stored them). */
     static constexpr uint8_t kSrcInEnv   = 0;   // TKEO: the input follower's envelope
     static constexpr uint8_t kSrcOutEnv  = 1;   // the output follower's envelope
-    static constexpr uint8_t kSrcCv      = 2;   // panel CV IN (cv[1])
-    static constexpr uint8_t kSrcCv2     = 3;   // Trig 1 jack as input (cv[2])
-    static constexpr uint8_t kSrcCv3     = 4;   // Env 1 jack as input (cv[3])
+    static constexpr uint8_t kSrcCv      = 2;   // the CV In jack (cv[1])
+    static constexpr uint8_t kSrcCv2     = 3;   // the Trig 1 jack (cv[2])
+    static constexpr uint8_t kSrcCv3     = 4;   // the Env 1 jack (cv[3])
     static constexpr uint8_t kSrcInPuls  = 5;   // PULS from the input's hits
     static constexpr uint8_t kSrcInCont  = 6;   // CONT from the input's hits
     static constexpr uint8_t kSrcOutPuls = 7;   // PULS from the output follower's hits
     static constexpr uint8_t kSrcOutCont = 8;   // CONT from the output follower's hits
-    static constexpr uint8_t kNumSrc     = 9;
+    static constexpr uint8_t kSrcTrigIn  = 9;   // the Trig In jack (cv[0])
+    static constexpr uint8_t kSrcTrig2   = 10;  // the Trig 2 jack (cv[4])
+    static constexpr uint8_t kSrcEnv2    = 11;  // the Env 2 jack (cv[5])
+    static constexpr uint8_t kNumSrc     = 12;
+
+    /* The source each jack is when it is set to Wheel source, J3..J8. */
+    static constexpr uint8_t kJackSrc[jacks::kNumJacks] = {kSrcTrigIn, kSrcCv, kSrcCv2, kSrcCv3, kSrcTrig2, kSrcEnv2};
 
     void SetDepth (uint8_t pot, float d)   { if (pot < NUM_POTS) depth[pot] = d; }
     void SetSource(uint8_t pot, uint8_t s) { if (pot < NUM_POTS) src[pot]   = s; }
@@ -251,11 +260,14 @@ class ModRouter : public CvSource
         sig[kSrcInCont]  = engine.ContourIn();
         sig[kSrcOutPuls] = engine.PulseOut();
         sig[kSrcOutCont] = engine.ContourOut();
-        sig[kSrcCv]     = (cv[1] - 0.5f) * 2.0f;      // bipolar ±1
-        sig[kSrcCv2]    = jackOpts.cvIn ? (cv[2] - 0.5f) * 2.0f : 0.0f;
-        sig[kSrcCv3]    = jackOpts.cvIn ? (cv[3] - 0.5f) * 2.0f : 0.0f;
+        for (uint8_t j = 0; j < jacks::kNumJacks; j++)
+            sig[kJackSrc[j]] = (jacks::IsWheelSource(jacks::FunctionAt(jackOpts, j)) && jackOutputs.InputReady(j))
+                                   ? (cv[j] - 0.5f) * 2.0f : 0.0f;   // bipolar ±1
+        float volts[jacks::kNumJacks], direct[jacks::kNumDestinations];
+        jackOutputs.ReadInputs(hw, volts);
+        jacks::CvInputs(jackOpts, volts, direct);
         for (uint8_t p = 0; p < NUM_POTS; p++)
-            delta[p] = swap[p].Out(src[p] < kNumSrc ? src[p] : kSrcInEnv, depth[p], sig, t_ms);
+            delta[p] = swap[p].Out(src[p] < kNumSrc ? src[p] : kSrcInEnv, depth[p], sig, t_ms) + direct[p];
     }
 
     /* Live value of a source, for the routing rings and the pips. */
@@ -514,8 +526,8 @@ VirtualKnob cvDepth6 = VirtualKnob(5, manual_text::kDepthName[5])
     .Linear(-1.f, +1.f).Ring(Bipolar(kPink, kOrange, kCenter)).Overdraw(DrawDepthGlow);
 
 /* ── Mod routing view (B3 page 0; not a pager page) ──────────────────────
- * Zone source selector per pot: input follower / output follower / CV IN, and
- * CV 2 / CV 3 when Trig 1 and Env 1 are flipped to inputs (CCW→CW). The ring
+ * Zone source selector per pot: the followers' signals and each jack set to
+ * Wheel source (CCW→CW). The ring
  * shows every zone in its color, the selected one lit by its source's live
  * level; the dim zones double as the position map. No catch pip — but catch
  * is zone-granular: a pot decouples on entry and re-locks the moment it sits
@@ -524,24 +536,24 @@ VirtualKnob cvDepth6 = VirtualKnob(5, manual_text::kDepthName[5])
 static constexpr uint8_t kMaxSrcZones = ModRouter::kNumSrc;
 /* The routing wheel scales with the setup (heavylight, 1.3): it shows the sources the current Options make
  * available, CCW → CW, and stores each pot's source id (ModRouter's, append only), never its place on the wheel,
- * so a preset means the same source whatever the wheel shows. Always TKEO, PULS, CONT, CV IN; with the output
- * follower among the mods, its TKEO, PULS and CONT; with Trig 1 / Env 1 as inputs, CV 2 and CV 3. */
+ * so a preset means the same source whatever the wheel shows. Always TKEO, PULS, CONT; then CV In while it is a
+ * wheel source (it is out of the box); with the output follower among the mods, its TKEO, PULS and CONT; then every
+ * other jack set to Wheel source: Trig 1 (CV 2), Env 1 (CV 3), Trig In, Trig 2, Env 2. Twelve at most. */
 static uint8_t Sources(uint8_t* list)
 {
+    auto wheel = [](uint8_t j) { return jacks::IsWheelSource(jacks::FunctionAt(jackOpts, j)); };
     uint8_t n = 0;
     list[n++] = ModRouter::kSrcInEnv;
     list[n++] = ModRouter::kSrcInPuls;
     list[n++] = ModRouter::kSrcInCont;
-    list[n++] = ModRouter::kSrcCv;
+    if (wheel(jacks::kJ4)) list[n++] = ModRouter::kSrcCv;
     if (jackOpts.outFollower) {
         list[n++] = ModRouter::kSrcOutEnv;
         list[n++] = ModRouter::kSrcOutPuls;
         list[n++] = ModRouter::kSrcOutCont;
     }
-    if (jackOpts.cvIn) {
-        list[n++] = ModRouter::kSrcCv2;
-        list[n++] = ModRouter::kSrcCv3;
-    }
+    for (uint8_t j : {jacks::kJ5, jacks::kJ6, jacks::kJ3, jacks::kJ7, jacks::kJ8})
+        if (wheel(j)) list[n++] = ModRouter::kJackSrc[j];
     return n;
 }
 
@@ -556,6 +568,9 @@ static constexpr LedPanel::Rgb kSrcColors[kMaxSrcZones] = {
     {170, 255, 0},       // CONT (lime)
     {0, 190, 255},       // PULS out (cyan)
     {150, 120, 255},     // CONT out (lavender)
+    kTeal,               // Trig In
+    {255, 200, 0},       // Trig 2 (yellow)
+    kIce,                // Env 2
 };
 
 static uint8_t NumZones() { uint8_t l[kMaxSrcZones]; return Sources(l); }
@@ -673,7 +688,7 @@ static void DrawRouteRing(uint8_t pot, uint8_t sel, float level)
 {
     /* Orange gets a higher dim floor: its low G/B channels quantize away and it
      * reads dimmer than its neighbors at equal scale. (By source id.) */
-    static constexpr float kZoneDim[kMaxSrcZones] = {0.06f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f};   // (heavylight, 2026-11-02: half 1.3's)
+    static constexpr float kZoneDim[kMaxSrcZones] = {0.06f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f};   // (heavylight, 2026-11-02: half 1.3's)
     static constexpr float kSelFloor = 0.25f;
     /* The arc split evenly among however many sources the wheel shows, in order, exactly as the knob splits its
      * travel (SourceAt) (heavylight, 2026-11-02: even zones, whatever their number). The 13 LEDs are 13 equal
@@ -773,10 +788,12 @@ static constexpr float kPageDefaults[2][NUM_POTS] = {
  *   P5  Mix        dry/wet      Linear 0..1                        default 1 (wet)
  *   P6  FB band    feedback bandpass fc   Exp 100 Hz..0.9         default 0.02 (turned on the feedback and envelope page)
  */
+static constexpr uint8_t kSecStored = 5;   // P1..P5 ride SecondaryStore; the FB band rides its own page's store
+
 static PotState secState[NUM_POTS];
 
-/* P6 (the feedback bandpass) is shown and turned on the feedback and envelope page (its P2) but still stored here, in the preset
- * store's slot: dark on this page, applied like the rest. */
+/* P6 (the feedback bandpass) is shown, turned and saved on the feedback and envelope page (its P2): dark on this
+ * page, applied like the rest. */
 static constexpr bool kSecEnabled[NUM_POTS] = {true, true, true,
                                                true, true, false};
 
@@ -833,10 +850,10 @@ static void SecApply(uint8_t pot, float v)
  *   P5  Delay      CONT and PULS later than their hits                         Linear 0..500 ms  default 0
  *   P6             dark
  *   P3..P6         dark, for later
- * Not in the preset store (a new component would change the preset schema and
- * strand every save): it boots at these defaults. Values are norms, applied as
+ * P1..P5 ride the preset store (DiffusionStore). Values are norms, applied as
  * they are. */
 static PotState difState[NUM_POTS];
+static constexpr uint8_t kDifStored = 5;
 
 /* PULS's width (feedback and envelope page P3), seconds: 25 ms .. 1 s, exponential (heavylight, 2026-11-02: below a third of the
  * old 4 ms .. 1 s map was far too fast, so that third is the floor; 50 ms by default). */
@@ -855,7 +872,7 @@ static void DifApply(uint8_t pot, float n)
     switch (pot)
     {
         case 0: engine.SetCombSize(n);   break;
-        case 1: secState[5].stored = n;  break;   // (the Secondary store's slot: pushed, saved and loaded there)
+        case 1: secState[5].stored = n;  break;   // (Secondary P6's state: pushed from there)
         case 2: engine.SetPulseWidth(kPulseWidthLo * std::pow(kPulseWidthHi / kPulseWidthLo, n)); break;
         case 3: engine.SetHitFold(n); break;
         case 4: engine.SetModDelay(kModDelayMax * n); break;
@@ -875,10 +892,10 @@ static PotState* SettingsState(const bool*& enabled)
 
 #ifndef CAPICOLA_BENCH_LOG
 /* Secondary field identity and prose — defined in capicola_manual.cpp. */
-extern const char* const kSecFieldId  [NUM_POTS];
-extern const char* const kSecFieldName[NUM_POTS];
-extern const char* const kSecFieldHelp[NUM_POTS];
-extern const char* const kSecFieldDisp[NUM_POTS];
+extern const char* const kSecFieldId  [kSecStored];
+extern const char* const kSecFieldName[kSecStored];
+extern const char* const kSecFieldHelp[kSecStored];
+extern const char* const kSecFieldDisp[kSecStored];
 #endif
 
 /* Secondary norms ride the preset store.
@@ -891,10 +908,10 @@ extern const char* const kSecFieldDisp[NUM_POTS];
 class SecondaryStore : public Serializable
 {
   public:
-    size_t SerializedSize() const override { return NUM_POTS * sizeof(float); }
+    size_t SerializedSize() const override { return kSecStored * sizeof(float); }
     void   Serialize(uint8_t* out) const override
     {
-        for (uint8_t p = 0; p < NUM_POTS; p++)
+        for (uint8_t p = 0; p < kSecStored; p++)
         {
             float n = secState[p].stored;
             if (n < 0.0f) n = 0.0f; else if (n > 1.0f) n = 1.0f;
@@ -903,7 +920,7 @@ class SecondaryStore : public Serializable
     }
     bool Deserialize(const uint8_t* in) override
     {
-        for (uint8_t p = 0; p < NUM_POTS; p++)
+        for (uint8_t p = 0; p < kSecStored; p++)
         {
             float n;
             std::memcpy(&n, in + p * sizeof(float), sizeof(float));
@@ -917,8 +934,7 @@ class SecondaryStore : public Serializable
     }
     uint32_t SchemaHash() const override
     {
-        /* Bumped from ...35: the payload changed from u16 to f32. */
-        return 0x53454336u ^ (uint32_t)NUM_POTS;
+        return 0x53454337u ^ (uint32_t)kSecStored;
     }
 
 #ifndef CAPICOLA_BENCH_LOG
@@ -944,7 +960,7 @@ class SecondaryStore : public Serializable
             {SeeRef(feedback), SeeRef()},
         };
         static constexpr uint8_t kNumSee[NUM_POTS] = {1, 0, 1, 1, 2, 1};
-        for (uint8_t p = 0; p < NUM_POTS; p++)
+        for (uint8_t p = 0; p < kSecStored; p++)
             if (!w.Field(kSecFieldId[p], kSecFieldName[p],
                          p * (uint32_t)sizeof(float),
                          hostlink::FieldType::F32, kSecDefault[p],
@@ -959,21 +975,78 @@ class SecondaryStore : public Serializable
 static SecondaryStore secondary;
 
 #ifndef CAPICOLA_BENCH_LOG
+/* Feedback and envelope field identity and prose — defined in capicola_manual.cpp. */
+extern const char* const kDifFieldId  [kDifStored];
+extern const char* const kDifFieldName[kDifStored];
+extern const char* const kDifFieldHelp[kDifStored];
+extern const char* const kDifFieldDisp[kDifStored];
+#endif
+
+/* The feedback and envelope page's norms ride the preset store like the
+ * secondaries', P1..P5 as the page shows them. P2 is the feedback bandpass:
+ * its state is Secondary P6's (DifApply), so that is what is saved and loaded. */
+class DiffusionStore : public Serializable
+{
+  public:
+    static float& Slot(uint8_t p) { return (p == 1) ? secState[5].stored : difState[p].stored; }
+
+    size_t SerializedSize() const override { return kDifStored * sizeof(float); }
+    void   Serialize(uint8_t* out) const override
+    {
+        for (uint8_t p = 0; p < kDifStored; p++)
+        {
+            float n = Slot(p);
+            if (n < 0.0f) n = 0.0f; else if (n > 1.0f) n = 1.0f;
+            std::memcpy(out + p * sizeof(float), &n, sizeof(float));
+        }
+    }
+    bool Deserialize(const uint8_t* in) override
+    {
+        for (uint8_t p = 0; p < kDifStored; p++)
+        {
+            float n;
+            std::memcpy(&n, in + p * sizeof(float), sizeof(float));
+            if (!(n >= 0.0f))     n = 0.0f;   // (NaN too, as SecondaryStore)
+            else if (n > 1.0f)    n = 1.0f;
+            Slot(p) = n;
+        }
+        return true;
+    }
+    uint32_t SchemaHash() const override { return 0x44494631u ^ (uint32_t)kDifStored; }
+
+#ifndef CAPICOLA_BENCH_LOG
+    bool Describe(hostlink::ComponentWriter& w) const override
+    {
+        static const char* const kPage [1] = {"Feedback & Mod"};
+        static const char* const kColor[1] = {"#7846ff"};   // kIndigo
+        w.Ident("fbenv").Kind("settings").Label("Feedback & Mod").Grid(1, NUM_POTS);
+        w.PageMeta(kPage, kColor, 1);
+        w.Meta("pageHelp", manual_text::kDiffusionPageHelpJson);   // "About this page"
+        static const SeeRef kFbSee[1] = {SeeRef(feedback)};
+        for (uint8_t p = 0; p < kDifStored; p++)
+            if (!w.Field(kDifFieldId[p], kDifFieldName[p],
+                         p * (uint32_t)sizeof(float),
+                         hostlink::FieldType::F32, (p == 1) ? kSecDefault[5] : kDifDefault[p],
+                         kDifFieldDisp[p], 0u, 0, (int16_t)p,
+                         kDifFieldHelp[p], (p <= 1) ? kFbSee : nullptr, (p <= 1) ? 1u : 0u))
+                return false;
+        return true;
+    }
+#endif
+};
+
+static DiffusionStore diffusion;
+
+#ifndef CAPICOLA_BENCH_LOG
 /* Options field identity and prose — defined in capicola_manual.cpp. */
 extern const char* const kOptSnapId;
 extern const char* const kOptSnapName;
 extern const char* const kOptSnapDisp;
 extern const char* const kOptSnapHelp;
-extern const char* const kOptJacksId;
-extern const char* const kOptJacksName;
-extern const char* const kOptJacksDisp;
-extern const char* const kOptJacksHelp;
-extern const char* const kOptTrig2Id;
-extern const char* const kOptTrig2Name;
-extern const char* const kOptEnv2Id;
-extern const char* const kOptEnv2Name;
-extern const char* const kOptOutDisp;
-extern const char* const kOptOutsHelp;
+extern const char* const kOptOutFolId;
+extern const char* const kOptOutFolName;
+extern const char* const kOptOutFolDisp;
+extern const char* const kOptOutFolHelp;
 #endif
 
 /* Settings with no knob, edited from the web programmer. They ride the preset
@@ -982,7 +1055,7 @@ class OptionsStore : public Serializable
 {
   public:
     uint8_t snapToSaved = 0;   // SHIFT snap target: 0 = factory, 1 = the save point
-                               // bytes 1..3: jackOpts (file scope — ModRouter reads it)
+                               // bytes 1..7: jackOpts (file scope — ModRouter reads it)
 
     size_t SerializedSize() const override { return 1 + jacks::kBytes; }
     void   Serialize(uint8_t* out) const override
@@ -996,28 +1069,31 @@ class OptionsStore : public Serializable
         jackOpts    = jacks::Decode(in + 1);
         return true;
     }
-    uint32_t SchemaHash() const override { return 0x4F505433u; }
+    uint32_t SchemaHash() const override { return jacks::kSchemaHash; }
 
 #ifndef CAPICOLA_BENCH_LOG
     bool Describe(hostlink::ComponentWriter& w) const override
     {
         w.Ident("options").Label("Options");
+        static_assert(jacks::kNumFunctions == manual_text::kNumJackFunctions);
         /* Each option links to what it acts on; the jacks link back. */
-        static const SeeRef kSnapSee [2] = {SeeRef("b3"), SeeRef("presets")};
-        static const SeeRef kJacksSee[2] = {SeeRef("trig.1"), SeeRef("env.1")};
-        static const SeeRef kTrig2See[2] = {SeeRef("trig.2"), SeeRef("opt.jacks")};
-        static const SeeRef kEnv2See [2] = {SeeRef("env.2"), SeeRef("opt.jacks")};
-        return w.Field(kOptSnapId, kOptSnapName, 0, hostlink::FieldType::Enum,
-                       0.0f, kOptSnapDisp, 2u, -1, -1, kOptSnapHelp, kSnapSee, 2)
-            && w.Field(kOptJacksId, kOptJacksName, 1, hostlink::FieldType::Enum,
-                       jacks::Options{}.cvIn ? 1.0f : 0.0f, kOptJacksDisp, 4u,
-                       -1, -1, kOptJacksHelp, kJacksSee, 2)
-            && w.Field(kOptTrig2Id, kOptTrig2Name, 2, hostlink::FieldType::Enum,
-                       (float)jacks::Options{}.trig2, kOptOutDisp, jacks::kNumSignals,
-                       -1, -1, kOptOutsHelp, kTrig2See, 2)
-            && w.Field(kOptEnv2Id, kOptEnv2Name, 3, hostlink::FieldType::Enum,
-                       (float)jacks::Options{}.env2, kOptOutDisp, jacks::kNumSignals,
-                       -1, -1, kOptOutsHelp, kEnv2See, 2);
+        static const SeeRef kSnapSee[2] = {SeeRef("b3"), SeeRef("presets")};
+        if (!w.Meta("jackAssignments", manual_text::kJackAssignmentsJson)
+            || !w.Field(kOptSnapId, kOptSnapName, 0, hostlink::FieldType::Enum,
+                        0.0f, kOptSnapDisp, 2u, -1, -1, kOptSnapHelp, kSnapSee, 2))
+            return false;
+        const jacks::Options defaults;
+        for (uint8_t j = 0; j < jacks::kNumJacks; ++j)
+        {
+            const SeeRef see[] = {SeeRef(manual_text::kJackId[j])};
+            if (!w.Field(manual_text::kJackFieldId[j], manual_text::kJackPanel[j], j + 1,
+                         hostlink::FieldType::Enum, defaults.function[j],
+                         manual_text::kJackFunctionDispJson, jacks::kNumFunctions,
+                         -1, -1, nullptr, see, 1))
+                return false;
+        }
+        return w.Field(kOptOutFolId, kOptOutFolName, 1 + jacks::kNumJacks, hostlink::FieldType::Enum,
+                       0.0f, kOptOutFolDisp, 2u, -1, -1, kOptOutFolHelp, nullptr, 0);
     }
 #endif
 };
@@ -1053,7 +1129,9 @@ static void RefreshSaved()
             for (uint8_t p = 0; p < NUM_POTS; p++)
                 savedZone[p] = (buf[off + p] < kMaxSrcZones) ? buf[off + p] : 0;
         else if (c == &secondary)
-            std::memcpy(savedSec, buf + off, sizeof(savedSec));
+            std::memcpy(savedSec, buf + off, kSecStored * sizeof(float));
+        else if (c == &diffusion)
+            std::memcpy(&savedSec[5], buf + off + sizeof(float), sizeof(float));   // (its P2: the feedback bandpass)
         off += c->SerializedSize();
     }
     savedValid = true;
@@ -1185,7 +1263,7 @@ static bool SnapTarget(uint8_t p, float& cur, float& def)
         def = saved ? savedSec[p] : kSecDefault[p];
         return kSecEnabled[p];
     }
-    if (DiffusionOpen())   // (not saved: always its factory value; P2 is Secondary P6's)
+    if (DiffusionOpen())   // (Size, Width, Fold and Delay snap to their factory values; P2 is Secondary P6's)
     {
         cur = difState[p].stored;
         def = (p == 1) ? (saved ? savedSec[5] : kSecDefault[5]) : kDifDefault[p];
@@ -1953,12 +2031,15 @@ static void OnPoll(uint32_t t_ms)
         b2HoldMs    = 0;
     }
 
-    /* TRIG IN (cv[0]) = external slice trigger, always accepted. Rising edge
-     * with hysteresis: fire above ~+2 V, re-arm below ~+1 V. Shares the B2
-     * dark-flash so the panel confirms external hits too. */
+    /* Every jack set to Slice (Trig In, out of the box) is an external slice
+     * trigger, always accepted. Rising edge with hysteresis: fire above +2 V,
+     * re-arm below +1 V; a newly selected input must go low before a high can
+     * slice. Shares the B2 dark-flash so the panel confirms external hits too. */
     {
-        static capicola::TriggerInput trigger;
-        if (trigger.Update(hw.cv[0].Volts()))
+        bool  ready[jacks::kNumJacks];
+        float volts[jacks::kNumJacks];
+        jackOutputs.ReadInputs(hw, volts, ready);
+        if (sliceInputs.Poll(jackOpts, volts, ready))
         {
             engine.TriggerSlice();
             trig1.Fire(t_ms);
@@ -2014,36 +2095,12 @@ static void OnPoll(uint32_t t_ms)
         b1Chorded = false;
     }
 
-    /* Trig 1 / Env 1 direction follows the option, whoever set it — panel
-     * load, boot, or the programmer. Every output is rewritten from scratch
-     * after a change. */
-    static bool  jacksApplied = false;
-    static float written[jacks::kNumJacks] = {-1.0f, -1.0f, -1.0f, -1.0f};
-    if (jackOpts.cvIn != jacksApplied)
-    {
-        jacksApplied = jackOpts.cvIn;
-        if (jackOpts.cvIn)
-        {
-            hw.cv_jacks[2].DisableCvOutput();   // TRIG 1 → CV 2
-            hw.cv_jacks[3].DisableCvOutput();   // ENV 1  → CV 3
-        }
-        else
-        {
-            hw.cv_jacks[2].SetVolts(0.0f);
-            hw.cv_jacks[3].SetVolts(0.0f);
-            hw.cv_jacks[2].EnableCvOutput();
-            hw.cv_jacks[3].EnableCvOutput();
-        }
-        for (float& w : written) w = -1.0f;
-    }
-
 #ifndef CAPICOLA_BENCH_LOG
     /* The programmer names each jack by its current role: republish the jacks
      * and refresh the descriptor whenever the jack options change. */
     {
         static jacks::Options described;   // DescribeManual published the factory roles
-        if (jackOpts.cvIn != described.cvIn || jackOpts.trig2 != described.trig2
-            || jackOpts.env2 != described.env2 || jackOpts.outFollower != described.outFollower)
+        if (jackOpts != described)
         {
             described = jackOpts;
             DescribeJacks(host, jackOpts);
@@ -2052,9 +2109,9 @@ static void OnPoll(uint32_t t_ms)
     }
 #endif
 
-    /* TRIG 1 = every slice the engine actually took (auto-detected, B2 and TRIG
-     * IN alike); TRIG 2 = the output follower's kept transients. Which jack
-     * carries which is jacks::Route's call. */
+    /* The slice pulse = every slice the engine actually took (auto-detected, B2
+     * and a Slice jack alike); the output pulse = the output follower's kept
+     * transients. Which jack carries which is jacks::Route's call. */
     trig1.Follow(engine.SliceCount(),    t_ms);
     trig2.Follow(engine.OutEventCount(), t_ms);
 
@@ -2067,24 +2124,14 @@ static void OnPoll(uint32_t t_ms)
     sig.outCont = engine.ContourOut();
     sig.inPuls  = engine.PulseIn();
     sig.outPuls = engine.PulseOut();
-    const jacks::Plan plan = jacks::Route(jackOpts, sig);
-
-    /* Trig 1, Env 1 and Trig 2 sit on the I²C MCP4728 — write only on a real
-     * change (a trigger edge is 5 V). Env 2 is the STM32 DAC and streams. */
-    CvJack* const out[jacks::kNumJacks] = {&hw.cv_jacks[2], &hw.cv_jacks[3],
-                                           &hw.cv_jacks[4], &hw.cv_jacks[5]};
+    jacks::Plan plan = jacks::Route(jackOpts, sig);
 #ifdef CAPICOLA_NO_OUTS
     /* The click hunt: the trigger and envelope outputs never written (do their edges reach the audio?) */
-    for (uint8_t j = 0; j < jacks::kNumJacks && false; j++)
-#else
-    for (uint8_t j = 0; j < jacks::kNumJacks; j++)
+    for (bool& o : plan.output) o = false;
 #endif
-    {
-        if (!plan.output[j]) continue;
-        if (j != jacks::kEnv2 && std::fabs(plan.volts[j] - written[j]) <= 0.02f) continue;
-        written[j] = plan.volts[j];
-        out[j]->SetVolts(plan.volts[j]);
-    }
+    /* Directions follow the options, whoever set them — panel load, boot, or
+     * the programmer — and the outputs are written only on a real change. */
+    jackOutputs.Apply(hw, plan);
 }
 
 /* Always-on layer, drawn last every frame regardless of page:
@@ -2185,12 +2232,8 @@ int main(void) {
     RunBootBench();
 #endif
 
-    /* CV IO: left column = inputs (trig top, mod bottom); trigger outs across the
-     * top row, envelope outs across the bottom. */
-    hw.cv_jacks[2].EnableCvOutput();   // panel CV2 — slice trigger
-    hw.cv_jacks[4].EnableCvOutput();   // panel CV3 — output-follower trigger
-    hw.cv_jacks[3].EnableCvOutput();   // panel CV5 — input-follower envelope
-    hw.cv_jacks[5].EnableCvOutput();   // panel CV6 — output-follower envelope
+    /* CV IO: all six jacks boot as inputs; OnPoll connects the ones the
+     * options make outputs. */
 
     /* Seed musical defaults (stored norms); pots stay uncaught until the knob
      * sweeps through the stored value. */
@@ -2208,7 +2251,7 @@ int main(void) {
     for (uint8_t p = 0; p < NUM_POTS; p++)
     {
         secState[p].stored = kSecDefault[p];
-        difState[p].stored = kDifDefault[p];   // (never loaded: not in the store)
+        difState[p].stored = kDifDefault[p];
     }
 
     pager.SetPageColor(0, kOrange);
@@ -2218,6 +2261,7 @@ int main(void) {
     presets.Manage(routing);     /* mod-source zones */
     presets.Manage(secondary);   /* secondary-settings norms */
     presets.Manage(options);     /* knobless settings — SHIFT snap target */
+    presets.Manage(diffusion);   /* feedback and envelope norms */
     presetName = &presets.UseNames();   /* names ride the store; panel saves number themselves */
 
     loop.Use(pager)
@@ -2252,6 +2296,14 @@ int main(void) {
         [](void*, uint8_t* out, uint16_t) { secondary.Serialize(out); },
         [](void*, uint16_t offset, const uint8_t* data, uint16_t size) {
             return capicola::host_controls::SetSecondary(secState, difState[1],
+                offset, data, size, loop.Phys());
+        }
+    });
+    host.Fast(diffusion, hostlink::FastProjection{
+        0, static_cast<uint16_t>(diffusion.SerializedSize()), nullptr,
+        [](void*, uint8_t* out, uint16_t) { diffusion.Serialize(out); },
+        [](void*, uint16_t offset, const uint8_t* data, uint16_t size) {
+            return capicola::host_controls::SetDiffusion(difState, secState, kDifStored,
                 offset, data, size, loop.Phys());
         }
     });

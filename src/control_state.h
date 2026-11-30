@@ -5,24 +5,6 @@
 
 namespace capicola {
 
-class TriggerInput
-{
-  public:
-    bool Update(float volts)
-    {
-        if (armed && volts > 2.0f)
-        {
-            armed = false;
-            return true;
-        }
-        if (!armed && volts < 1.0f) armed = true;
-        return false;
-    }
-
-  private:
-    bool armed = true;
-};
-
 inline void RearmSettings(alchemy::PotState* secondary, const bool* secEnabled,
                           alchemy::PotState* feedback, const bool* fbEnabled,
                           const float* phys, bool secondaryOpen, bool feedbackOpen)

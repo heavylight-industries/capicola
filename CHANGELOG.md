@@ -4,6 +4,11 @@ All notable changes to Capicola. Versions follow [semver](https://semver.org);
 the version string lives in `src/main.cpp` and is stamped into the HostLink
 descriptor, so what the programmer reports is always what is running.
 
+## [1.3.0] — unreleased
+
+- Saves from earlier versions, 1.1.0 included, don't load. The module starts
+  at factory settings.
+
 ## [1.2.0] — 2026-10-15
 
 Alchemy SDK 0.12, and a web programmer that describes the module properly.

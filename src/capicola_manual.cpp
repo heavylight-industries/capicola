@@ -38,31 +38,12 @@ extern Page        perfPage, depthPage;
 static Jack in_l  = Jack("in.l", "In L", JackSig::AudioIn).Short("IN L");
 static Jack in_r  = Jack("in.r", "In R", JackSig::AudioIn).Short("IN R");
 
-static Jack trig_in = Jack("trig.in", "Trig In", JackSig::Trig).Short("TRIG IN");
-static Jack cv_in   = Jack("cv.in",   "CV In",   JackSig::CvBi).Short("CV IN");
-
-/* The four follower jacks change role with the jack options, so each gets one
- * declaration per role: Trig 1 / Env 1 as CV 2 / CV 3 inputs or as printed,
- * Trig 2 / Env 2 typed by what they carry. DescribeJacks() publishes the set
- * that matches, and main.cpp refreshes the descriptor whenever the options
- * change. Printed names stay as the silkscreen labels. */
-static Jack trig_1_in   = Jack("trig.1", "CV 2 / Trig 1", JackSig::CvBi).Short("TRIG 1");
-static Jack trig_1_out  = Jack("trig.1", "Trig 1",        JackSig::Trig).Short("TRIG 1");
-static Jack env_1_in    = Jack("env.1",  "CV 3 / Env 1",  JackSig::CvBi).Short("ENV 1");
-static Jack env_1_out   = Jack("env.1",  "Env 1",         JackSig::CvUni).Short("ENV 1");
-
-static Jack trig_2_trig = Jack("trig.2", "Trig 2", JackSig::Trig).Short("TRIG 2");
-static Jack trig_2_env  = Jack("trig.2", "Trig 2", JackSig::CvUni).Short("TRIG 2");
-static Jack env_2_trig  = Jack("env.2",  "Env 2",  JackSig::Trig).Short("ENV 2");
-static Jack env_2_env   = Jack("env.2",  "Env 2",  JackSig::CvUni).Short("ENV 2");
-
-
 static Jack out_l = Jack("out.l", "Out L", JackSig::AudioOut).Short("OUT L");
 static Jack out_r = Jack("out.r", "Out R", JackSig::AudioOut).Short("OUT R");
 
-/* The set the descriptor currently carries; DescribeJacks() rewrites it. */
-static Jack published[10] = {in_l, in_r, trig_in, cv_in, trig_1_in, env_1_in,
-                             trig_2_trig, env_2_env, out_l, out_r};
+/* The set the descriptor currently carries; DescribeJacks() rewrites the six
+ * CV jacks for what each is assigned to. */
+static Jack published[10] = {in_l, in_r, in_l, in_l, in_l, in_l, in_l, in_l, out_l, out_r};
 
 /* ── Panel buttons (metadata only — main.cpp owns the behavior) ───────── */
 
@@ -93,7 +74,7 @@ static VirtualButton b3 = VirtualButton(kButtonB3, manual_text::kButtonName[2])
 
 extern const char* const kRouteDispJson =
     "{\"kind\":\"enum\",\"labels\":[\"TKEO\",\"TKEO out\",\"CV In\",\"CV 2\",\"CV 3\",\"Pulses\",\"Contour\","
-    "\"Pulses out\",\"Contour out\"]}";   // (by source id, ModRouter)
+    "\"Pulses out\",\"Contour out\",\"Trig In\",\"Trig 2\",\"Env 2\"]}";   // (by source id, ModRouter)
 
 extern const char* const kRouteFieldId[6] = {
     "route.p1", "route.p2", "route.p3", "route.p4", "route.p5", "route.p6",
@@ -118,28 +99,53 @@ extern const char* const kRouteFieldHelp[6] = {
  * Nyquist-normalized internally, so displayed Hz = fc x 24000 at 48 kHz;
  * fade converts from samples the same way. */
 
-extern const char* const kSecFieldId[6] = {
+extern const char* const kSecFieldId[5] = {
     "sec.smoothing", "sec.fade",  "sec.drive",
-    "sec.character", "sec.mix",   "sec.fbtone",
+    "sec.character", "sec.mix",
 };
 
-extern const char* const kSecFieldName[6] = {
+extern const char* const kSecFieldName[5] = {
     manual_text::kSecName[0], manual_text::kSecName[1], manual_text::kSecName[2],
-    manual_text::kSecName[3], manual_text::kSecName[4], manual_text::kSecName[5],
+    manual_text::kSecName[3], manual_text::kSecName[4],
 };
 
-extern const char* const kSecFieldDisp[6] = {
+extern const char* const kSecFieldDisp[5] = {
     "{\"kind\":\"exp\",\"lo\":1.2,\"hi\":3000,\"unit\":\"Hz\"}",
     "{\"kind\":\"exp\",\"lo\":10,\"hi\":250,\"unit\":\"ms\"}",
     "{\"kind\":\"linear\",\"lo\":0.5,\"hi\":4}",
     "{\"kind\":\"linear\",\"lo\":0,\"hi\":1}",
     "{\"kind\":\"norm\"}",
-    "{\"kind\":\"exp\",\"lo\":100,\"hi\":21600,\"unit\":\"Hz\"}",
 };
 
-extern const char* const kSecFieldHelp[6] = {
+extern const char* const kSecFieldHelp[5] = {
     manual_text::kSecHelp[0], manual_text::kSecHelp[1], manual_text::kSecHelp[2],
-    manual_text::kSecHelp[3], manual_text::kSecHelp[4], manual_text::kSecHelp[5],
+    manual_text::kSecHelp[3], manual_text::kSecHelp[4],
+};
+
+/* ── Feedback and envelope page fields ────────────────────────────────────
+ * DiffusionStore (main.cpp) emits these as f32 fields, P1..P5. P2 is the
+ * feedback bandpass, with the identity it has always had. */
+
+extern const char* const kDifFieldId[5] = {
+    "fb.size", "sec.fbtone", "fb.width", "fb.fold", "fb.delay",
+};
+
+extern const char* const kDifFieldName[5] = {
+    manual_text::kDifName[0], manual_text::kDifName[1], manual_text::kDifName[2],
+    manual_text::kDifName[3], manual_text::kDifName[4],
+};
+
+extern const char* const kDifFieldDisp[5] = {
+    "{\"kind\":\"norm\"}",
+    "{\"kind\":\"exp\",\"lo\":100,\"hi\":21600,\"unit\":\"Hz\"}",
+    "{\"kind\":\"exp\",\"lo\":25.2,\"hi\":1000,\"unit\":\"ms\"}",
+    "{\"kind\":\"norm\"}",
+    "{\"kind\":\"linear\",\"lo\":0,\"hi\":500,\"unit\":\"ms\"}",
+};
+
+extern const char* const kDifFieldHelp[5] = {
+    manual_text::kDifHelp[0], manual_text::kDifHelp[1], manual_text::kDifHelp[2],
+    manual_text::kDifHelp[3], manual_text::kDifHelp[4],
 };
 
 /* ── Options (no knob — programmer only) ───────────────────────────────── */
@@ -150,22 +156,11 @@ extern const char* const kOptSnapDisp =
     "{\"kind\":\"enum\",\"labels\":[\"Factory\",\"Save point\"]}";
 extern const char* const kOptSnapHelp = manual_text::kSnapTarget;
 
-extern const char* const kOptJacksId   = "opt.jacks";
-extern const char* const kOptJacksName = "Trig 1 / Env 1 Jacks";
-extern const char* const kOptJacksDisp =
-    "{\"kind\":\"enum\",\"labels\":[\"Outputs\",\"CV inputs\",\"Outputs, output follower in the mods\","
-    "\"CV inputs, output follower in the mods\"]}";
-extern const char* const kOptJacksHelp = manual_text::kJackMode;
-
-/* Trig 2 / Env 2 in CV-input mode. Label order = jacks::Signal. */
-extern const char* const kOptTrig2Id   = "opt.trig2";
-extern const char* const kOptTrig2Name = "Trig 2 Jack";
-extern const char* const kOptEnv2Id    = "opt.env2";
-extern const char* const kOptEnv2Name  = "Env 2 Jack";
-extern const char* const kOptOutDisp =
-    "{\"kind\":\"enum\",\"labels\":[\"Input triggers\",\"Output triggers\","
-    "\"Input envelope\",\"Output envelope\",\"Input contour\",\"Output contour\",\"Input pulses\",\"Output pulses\"]}";
-extern const char* const kOptOutsHelp = manual_text::kJackOuts;
+extern const char* const kOptOutFolId   = "opt.outfollower";
+extern const char* const kOptOutFolName = "Output Follower Mods";
+extern const char* const kOptOutFolDisp =
+    "{\"kind\":\"enum\",\"labels\":[\"Off\",\"On the routing knobs\"]}";
+extern const char* const kOptOutFolHelp = manual_text::kOutFollower;
 
 /* ── Module-level manual ──────────────────────────────────────────────── */
 
@@ -197,7 +192,7 @@ void AttachManualHelp()
 
     pitch    .Help(kPrimaryKnob[0]).SeeAlso(stretch, cvDepth1);
     stretch  .Help(kPrimaryKnob[1]).SeeAlso(pitch, cvDepth2);
-    threshold.Help(kPrimaryKnob[2]).SeeAlso(trig_in, b2);
+    threshold.Help(kPrimaryKnob[2]).SeeAlso("trig.in", b2);
     grainSize.Help(kPrimaryKnob[3]).SeeAlso(quality);
     quality  .Help(kPrimaryKnob[4]).SeeAlso(grainSize, stretch);
     feedback .Help(kPrimaryKnob[5]).SeeAlso(threshold);
@@ -209,21 +204,12 @@ void AttachManualHelp()
     for (int p = 0; p < 6; p++)
         depth[p]->Help(kDepthKnob[p]).SeeAlso(*target[p]);
 
-    /* kJack is in panel grid order: top row L→R, then the bottom row. */
-    in_l   .Help(kJack[0]);
-    trig_in.Help(kJack[1]).SeeAlso(threshold, b2);
-    for (Jack* j : {&trig_1_in, &trig_1_out})
-        j->Help(kJack[2]).SeeAlso(threshold, b2, "opt.jacks");
-    for (Jack* j : {&trig_2_trig, &trig_2_env})
-        j->Help(kJack[3]).SeeAlso("opt.trig2");
-    out_l  .Help(kJack[4]);
-    in_r   .Help(kJack[5]);
-    cv_in  .Help(kJack[6]);
-    for (Jack* j : {&env_1_in, &env_1_out})
-        j->Help(kJack[7]).SeeAlso("opt.jacks");
-    for (Jack* j : {&env_2_trig, &env_2_env})
-        j->Help(kJack[8]).SeeAlso("opt.env2");
-    out_r  .Help(kJack[9]);
+    /* kJack is in panel grid order: top row L→R, then the bottom row. Audio
+     * help is fixed; a CV jack's help follows what it is assigned to. */
+    in_l .Help(kJack[0]);
+    out_l.Help(kJack[4]);
+    in_r .Help(kJack[5]);
+    out_r.Help(kJack[9]);
 
     b1.Help(kButton[0])
         .GestureHelp("click", kButtonTap[0])
@@ -234,30 +220,30 @@ void AttachManualHelp()
         .GestureHelp("press", kButtonTap[1])
         .GestureHelp("hold", kGestureFlip)
         .GestureHelp("hold-b2-b3", kGestureLoad)
-        .SeeAlso(threshold, trig_in);
+        .SeeAlso(threshold, "trig.in");
     b3.Help(kButton[2])
         .GestureHelp("click", kButtonTap[2])
         .GestureHelp("hold", kGestureSnap)
         .SeeAlso(b1, "opt.snap");
 }
 
-/* Publish the jack set for these options. Out of CV-input mode the four
- * follower jacks are exactly as printed, whatever the Trig 2 / Env 2 choices. */
+/* Publish the jack set for these options: each CV jack keeps its printed name
+ * and is typed and explained by what it is assigned to. */
 void DescribeJacks(hostlink::Host& host, const jacks::Options& o)
 {
-    auto env = [](uint8_t s) { return s == jacks::kInEnv || s == jacks::kOutEnv
-                                   || s == jacks::kInCont || s == jacks::kOutCont
-                                   || s == jacks::kInPuls || s == jacks::kOutPuls; };   // (CVs, not triggers)
-    const bool t2env = env(o.trig2);   // (Trig 2 / Env 2 carry their picks in either mode)
-    const bool e2env = env(o.env2);
     published[0] = in_l;
     published[1] = in_r;
-    published[2] = trig_in;
-    published[3] = cv_in;
-    published[4] = o.cvIn ? trig_1_in : trig_1_out;
-    published[5] = o.cvIn ? env_1_in  : env_1_out;
-    published[6] = t2env  ? trig_2_env : trig_2_trig;
-    published[7] = e2env  ? env_2_env  : env_2_trig;
+    for (uint8_t j = 0; j < jacks::kNumJacks; ++j)
+    {
+        const uint8_t f = jacks::FunctionAt(o, j);
+        const JackSig sig = (jacks::IsCvInput(f) || jacks::IsWheelSource(f)) ? JackSig::CvBi
+            : (f == jacks::kSlice || f == jacks::kSliceTrigger || f == jacks::kOutputTransient)
+                ? JackSig::Trig : JackSig::CvUni;
+        published[j + 2] = Jack(manual_text::kJackId[j], manual_text::kJackPanel[j], sig)
+            .Short(manual_text::kJackShort[j])
+            .Help(manual_text::kJackFunctionHelp[f])
+            .SeeAlso(manual_text::kJackFieldId[j]);
+    }
     published[8] = out_l;
     published[9] = out_r;
     host.Jacks(published);

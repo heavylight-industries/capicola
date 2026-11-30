@@ -16,6 +16,12 @@ target_compile_options(capicola_tests PRIVATE -Wall -Wextra)
 
 add_test(NAME capicola COMMAND capicola_tests)
 
+# Pure routing, trigger edges, preset bytes and DAC switching order.
+add_executable(jack_routing_tests jack_routing_tests.cpp)
+target_include_directories(jack_routing_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_compile_options(jack_routing_tests PRIVATE -Wall -Wextra)
+add_test(NAME jack_routing COMMAND jack_routing_tests)
+
 add_executable(host_controls_tests
     host_controls_tests.cpp
     "${ALCHEMY_SDK_DIR}/framework/src/surface/pager.cpp")

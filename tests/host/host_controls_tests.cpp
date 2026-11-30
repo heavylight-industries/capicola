@@ -135,6 +135,20 @@ static void TestSecondary()
     CHECK(states[0].stored == 0.9f);
 }
 
+static void TestDiffusion()
+{
+    // A knob of the page lands in its own state; P2 lands in Secondary P6, the control it is.
+    alchemy::PotState page[NUM_POTS] = {}, secondary[NUM_POTS] = {};
+    const float phys[NUM_POTS] = {};
+    const float value = 0.7f;
+    secondary[5].stored = 0.2f;
+    CHECK(SetDiffusion(page, secondary, 5, 3 * sizeof(float), Bytes(value), sizeof(value), phys));
+    CHECK(page[3].stored == 0.7f && secondary[5].stored == 0.2f);
+    CHECK(SetDiffusion(page, secondary, 5, 1 * sizeof(float), Bytes(value), sizeof(value), phys));
+    CHECK(page[1].stored == 0.7f && secondary[5].stored == 0.7f);
+    CHECK(!SetDiffusion(page, secondary, 5, 5 * sizeof(float), Bytes(value), sizeof(value), phys));
+}
+
 static void TestOptions()
 {
     uint8_t snap = 0;
@@ -144,73 +158,39 @@ static void TestOptions()
     CHECK(SetOptions(snap, options, caught, 0, &value, 1));
     CHECK(snap == 1);
     CHECK(caught[0]);
-    for (uint8_t mode = 0; mode <= 3; ++mode)
+    // Each jack takes any function, alone; the wheel's pickups are rearmed.
+    for (uint8_t jack = 0; jack < jacks::kNumJacks; ++jack)
+    for (uint8_t function = 0; function < jacks::kNumFunctions; ++function)
     {
-        CHECK(SetOptions(snap, options, caught, 1, &mode, 1));
-        CHECK(options.cvIn == ((mode & 1) != 0));
-        CHECK(options.outFollower == ((mode & 2) != 0));
+        const jacks::Options previous = options;
+        for (bool& state : caught) state = true;
+        CHECK(SetOptions(snap, options, caught, 1 + jack, &function, 1));
+        CHECK(options.function[jack] == function);
+        for (uint8_t other = 0; other < jacks::kNumJacks; ++other)
+            if (other != jack) CHECK(options.function[other] == previous.function[other]);
         CHECK(snap == 1);
         for (bool state : caught) CHECK(!state);
     }
-    for (uint8_t signal = 0; signal < jacks::kNumSignals; ++signal)
+    for (uint8_t follower : {uint8_t(1), uint8_t(0)})
     {
-        const uint8_t previous = options.env2;
-        CHECK(SetOptions(snap, options, caught, 2, &signal, 1));
-        CHECK(options.trig2 == signal);
-        CHECK(options.env2 == previous);
-        CHECK(SetOptions(snap, options, caught, 3, &signal, 1));
-        CHECK(options.env2 == signal);
-        CHECK(options.trig2 == signal);
+        for (bool& state : caught) state = true;
+        CHECK(SetOptions(snap, options, caught, 1 + jacks::kNumJacks, &follower, 1));
+        CHECK(options.outFollower == (follower != 0));
+        for (bool state : caught) CHECK(!state);
     }
-    const uint8_t limits[] = {2, 4, jacks::kNumSignals, jacks::kNumSignals};
     uint8_t before[jacks::kBytes], after[jacks::kBytes];
     jacks::Encode(options, before);
-    for (uint16_t field = 0; field < 4; ++field)
-        CHECK(!SetOptions(snap, options, caught, field, &limits[field], 1));
-    CHECK(!SetOptions(snap, options, caught, 4, &value, 1));
+    const uint8_t two = 2, badFunction = jacks::kNumFunctions;
+    CHECK(!SetOptions(snap, options, caught, 0, &two, 1));
+    for (uint16_t jack = 0; jack < jacks::kNumJacks; ++jack)
+        CHECK(!SetOptions(snap, options, caught, 1 + jack, &badFunction, 1));
+    CHECK(!SetOptions(snap, options, caught, 1 + jacks::kNumJacks, &two, 1));
+    CHECK(!SetOptions(snap, options, caught, 2 + jacks::kNumJacks, &value, 1));
     CHECK(!SetOptions(snap, options, caught, 0, &value, 2));
     CHECK(!SetOptions(snap, options, caught, 0, &value, 0));
     jacks::Encode(options, after);
     CHECK(std::memcmp(before, after, sizeof(before)) == 0);
     CHECK(snap == 1);
-}
-
-static void TestTriggerInput()
-{
-    // Exercise the real SDK voltage conversion at nominal and calibrated spans.
-    for (bool calibrated : {false, true})
-    {
-        const float vdda = calibrated ? 3.20f : 3.30f;
-        const uint16_t zero = calibrated ? 33500 : 32768;
-        uint16_t raw = zero;
-        alchemy::CvInput input;
-        input.Init(&raw, 1000.0f, true, false, 0.0f);
-        if (calibrated) input.SetCalibration(zero, vdda);
-        capicola::TriggerInput trigger;
-        auto poll = [&](float volts) {
-            raw = static_cast<uint16_t>(zero - volts * 65535.0f * alchemy::kV2CvInGainDesign / vdda + 0.5f);
-            input.Process();
-            return trigger.Update(input.Volts());
-        };
-        CHECK(!poll(0.0f));
-        CHECK(!poll(1.9f));
-        CHECK(poll(2.1f));
-        CHECK(!poll(5.0f));
-        CHECK(!poll(1.1f));
-        CHECK(!poll(3.3f)); // No second edge until rearmed.
-        CHECK(!poll(0.9f));
-        CHECK(poll(3.3f)); // Previously below the mistaken 4 V threshold.
-        CHECK(!poll(3.3f));
-        CHECK(!poll(-2.0f));
-        CHECK(poll(5.0f));
-    }
-    capicola::TriggerInput trigger;
-    CHECK(!trigger.Update(2.0f));
-    CHECK(trigger.Update(2.01f));
-    CHECK(!trigger.Update(1.0f));
-    CHECK(!trigger.Update(2.01f));
-    CHECK(!trigger.Update(0.99f));
-    CHECK(trigger.Update(2.01f));
 }
 
 static void TestPresetPickup()
@@ -351,8 +331,8 @@ int main()
     TestPager();
     TestRouting();
     TestSecondary();
+    TestDiffusion();
     TestOptions();
-    TestTriggerInput();
     TestPresetPickup();
     TestSaveHistory();
     std::printf("%d checks, %d failures\n", checks, failures);

@@ -45777,9 +45777,56 @@ envelope, the input or output contour, or the input or output pulses (web progra
 Options). A contour is the accent line of the hits: at each hit it
 glides, smoothly, to that hit's strength, taking as long as the gap since the hit before,
 and holds until the next, so it never dips between hits. The pulses are a Gaussian on every hit, as
-tall as the hit is strong, their width on the Feedback and envelope page. By default Trig 2
+tall as the hit is strong, their width on the Feedback & Mod page. By default Trig 2
 carries the input contour and Env 2 the input pulses. The 6pm pips always show the
 slices, the contour, TKEO and the pulses, whatever the jacks carry.`;
+
+/* What a CV jack can be assigned to (web programmer, Options). Order is the stored byte, jack_routing.h's
+ * jacks::Function: append only. */
+const JACK_FUNCTIONS = [
+  { name: "Pitch", group: "CV input", direction: "in", sig: "cv-bi",
+    help: "Incoming voltage modulates pitch." },
+  { name: "Stretch", group: "CV input", direction: "in", sig: "cv-bi",
+    help: "Incoming voltage modulates stretch." },
+  { name: "Threshold", group: "CV input", direction: "in", sig: "cv-bi",
+    help: "Incoming voltage modulates threshold." },
+  { name: "Grain Size", group: "CV input", direction: "in", sig: "cv-bi",
+    help: "Incoming voltage modulates grain size." },
+  { name: "Quality", group: "CV input", direction: "in", sig: "cv-bi",
+    help: "Incoming voltage modulates quality." },
+  { name: "Feedback", group: "CV input", direction: "in", sig: "cv-bi",
+    help: "Incoming voltage modulates feedback." },
+  { name: "Slice", group: "Trigger input", direction: "in", sig: "trig",
+    help: "An incoming trigger starts a new slice." },
+  { name: "Input envelope out", short: "Input envelope", group: "Envelope output", direction: "out", sig: "cv-uni",
+    help: "Sends the input envelope from this jack." },
+  { name: "Output envelope out", short: "Output envelope", group: "Envelope output", direction: "out", sig: "cv-uni",
+    help: "Sends the output envelope from this jack." },
+  { name: "Slice trigger out", short: "Slice trigger", group: "Trigger output", direction: "out", sig: "trig",
+    help: "Sends a trigger whenever a slice starts." },
+  { name: "Output transient out", short: "Output transients", group: "Trigger output", direction: "out", sig: "trig",
+    help: "Sends a trigger when the output detector finds a transient." },
+  { name: "Input contour out", short: "Input contour", group: "Envelope output", direction: "out", sig: "cv-uni",
+    help: "Sends the input contour from this jack." },
+  { name: "Output contour out", short: "Output contour", group: "Envelope output", direction: "out", sig: "cv-uni",
+    help: "Sends the output contour from this jack." },
+  { name: "Input pulses out", short: "Input pulses", group: "Envelope output", direction: "out", sig: "cv-uni",
+    help: "Sends the input pulses from this jack." },
+  { name: "Output pulses out", short: "Output pulses", group: "Envelope output", direction: "out", sig: "cv-uni",
+    help: "Sends the output pulses from this jack." },
+  { name: "Routing source", group: "CV input", direction: "in", sig: "cv-bi",
+    help: "Incoming voltage is a source on the routing knobs, with its own depth on each knob." },
+];
+/* The six CV jacks, J3..J8, by their printed names; `default` indexes JACK_FUNCTIONS. */
+const JACK_ASSIGNMENTS = [
+  { id: "trig.in", panel: "Trig In", short: "TRIG IN", field: "jack.j3.function", default: 6 },
+  { id: "cv.in",   panel: "CV In",   short: "CV IN",   field: "jack.j4.function", default: 15 },
+  { id: "trig.1",  panel: "Trig 1",  short: "TRIG 1",  field: "jack.j5.function", default: 9 },
+  { id: "env.1",   panel: "Env 1",   short: "ENV 1",   field: "jack.j6.function", default: 7 },
+  { id: "trig.2",  panel: "Trig 2",  short: "TRIG 2",  field: "jack.j7.function", default: 11 },
+  { id: "env.2",   panel: "Env 2",   short: "ENV 2",   field: "jack.j8.function", default: 13 },
+];
+const OUT_FOLLOWER = `Adds the output follower's envelope, pulses and contour to the routing knobs.`;
 
 const PREAMBLE = `Incoming stereo is stretched while its envelope and transients are tracked in
 parallel. When a transient passes the threshold, the lagging read head snaps to
@@ -45805,11 +45852,11 @@ const BUTTONS = [
       flip Pitch or Stretch.</p>`,
     see: ["gestures:slice", "gestures:pingpong", "gestures:load"] },
   { l: "Page / Shift", kicker: "B3 · page group 2",
-    facts: [["Click", "Engine → Feedback and envelope → Routing, on release (Engine first)"],
+    facts: [["Click", "Engine → Feedback & Mod → Routing, on release (Engine first)"],
             ["Hold 0.1 s + turn", "Routing and Depth: control all"],
             ["Hold 0.1 s + nudge", "Other pages: Shift, snap any knob to its target and back"],
             ["+ B2, 0.5 s", "Load"], ["+ B1, 0.5 s", "Factory reset, all pages"]],
-    body: `<p>Steps through the Engine settings, Feedback and envelope settings and Routing pages, Engine settings first. Hold it on
+    body: `<p>Steps through the Engine settings, Feedback & Mod and Routing pages, Engine settings first. Hold it on
       Routing or Depth to move all six knobs at once; on the other pages, hold it for SHIFT, to snap knobs to their
       targets.</p>`,
     see: ["gestures:all", "gestures:snap", "gestures:load", "b1"] },
@@ -46087,14 +46134,14 @@ const VIEWS = {
         body: `<p>Dry/wet blend at the outputs. Full wet is classic Capicola.</p>`,
         see: ["secondary:1", "perf:5"] },
       { l: "", ring: sweep(0.0, C.teal), facts: [],
-        body: `<p>Unused: Feedback Tone moved to the ${L("diffusion:1", "Feedback and envelope page")}.</p>`, see: ["diffusion:1"] },
+        body: `<p>Unused: Feedback Tone moved to the ${L("diffusion:1", "Feedback & Mod page")}.</p>`, see: ["diffusion:1"] },
     ],
   },
 
   diffusion: {
-    name: "Feedback and envelope settings", hue: C.indigo, group: "B3 · page 2 of 3 (experimental)",
-    panel: ["SIZE", "FEEDBACK TONE", "WIDTH", "FOLD", "DELAY", ""],
-    caption: "Feedback and envelope settings · defaults",
+    name: "Feedback & Mod", hue: C.indigo, group: "B3 · page 2 of 3 (experimental)",
+    panel: ["COMB SIZE", "FEEDBACK TONE", "PULSE WIDTH", "MOD FOLD", "MOD DELAY", ""],
+    caption: "Feedback & Mod · defaults",
     buttons: [C.indigo, C.indigo, C.indigo],
     legend: [[C.indigo, "value"]],
     overview: `<p>An adaptive comb inside the ${L("perf:5", "feedback loop")}, after its
@@ -46104,7 +46151,7 @@ const VIEWS = {
       every boot and stay unchanged when a preset is loaded. Feedback Tone is saved with the rest. P3 sets the width of the pulse outputs, P4 folds the hits behind the contour
       and pulse outputs, P5 delays them. P6 is unused.</p>`,
     knobs: [
-      { l: "Size", ring: sweep(0.0, C.indigo),
+      { l: "Comb Size", ring: sweep(0.0, C.indigo),
         facts: [["Range", "Off → one period → the grain"], ["Default", "Off"], ["Saved", "No"]],
         body: `<p>Fully down, the comb is off and the feedback is exactly as it is without one.
           Just above, the comb comes in with L at one period of the material (a pitched comb that
@@ -46121,7 +46168,7 @@ const VIEWS = {
           whatever the loop regenerates. (It used to be the Engine settings page's P6; a preset still keeps it
           there, so old saves load it as they were.)</p>`,
         see: ["perf:5"] },
-      { l: "Width", ring: sweep(0.19, C.indigo),
+      { l: "Pulse Width", ring: sweep(0.19, C.indigo),
         facts: [["Range", "25 ms – 1 s, exponential"], ["Default", "50 ms"], ["Saved", "No"]],
         body: `<p>The width of the pulses on the pulse outputs: a Gaussian on every hit, as tall as the
           hit is strong. Each input pulse peaks on its hit as you hear it and starts from nothing when the
@@ -46129,14 +46176,14 @@ const VIEWS = {
           thicken the decays. Output pulses start at their peak. Turning it reshapes the pulses in flight
           smoothly. Not saved.</p>`,
         see: ["secondary:1"] },
-      { l: "Fold", ring: sweep(0.0, C.indigo),
+      { l: "Mod Fold", ring: sweep(0.0, C.indigo),
         facts: [["Range", "None → four folds"], ["Default", "None"], ["Saved", "No"]],
         body: `<p>Folds each hit's strength through a sine before the contour and pulse outputs draw
           it. Turned up, loud hits fold back down and past zero while quieter ones rise, so the accents
           of both reorder together; a negative strength makes the contour go below zero and its pulse
           dip. It works on each hit's strength, never on the signal, so it adds no aliasing.</p>`,
         see: ["diffusion:2"] },
-      { l: "Delay", ring: sweep(0.0, C.indigo),
+      { l: "Mod Delay", ring: sweep(0.0, C.indigo),
         facts: [["Range", "0 – 500 ms, linear"], ["Default", "0"], ["Saved", "No"]],
         body: `<p>Moves the contour and pulse outputs later than the hits that make them, for
           off-beat and swung modulation. A delayed pulse also knows its hit sooner, so it has room to

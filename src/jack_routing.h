@@ -1,52 +1,86 @@
 /**
  * @file jack_routing.h
- * @brief Which signal drives which CV jack — the pure decision, no hardware.
+ * @brief What each CV jack does — the pure decision, no hardware.
  *
- * Four jacks: Trig 1, Env 1, Trig 2, Env 2. Out of the box (heavylight, 1.3) all four are outputs: Trig 1 the one
- * trigger (every slice), Env 1 the input envelope (TKEO), Trig 2 the contour (CONT) and Env 2 the pulses (PULS), so
- * the three modulators are always there as CVs. Trig 2 and Env 2 each carry whichever signal the user picks, in
- * either mode. The Options can flip Trig 1 / Env 1 into CV inputs (CV 2 / CV 3), and can add the output follower's
- * signals to the mod sources (ModRouter). The 6pm pips never follow any of this — they always show the followers.
+ * Six jacks, J3..J8 (Trig In, CV In, Trig 1, Env 1, Trig 2, Env 2 as printed), each independently assigned one
+ * Function (Hermetic's model, PR 6): a CV input straight to one Primary knob, a slice trigger input, or an output
+ * carrying any of the follower signals. On top of that (heavylight, 1.3) a jack can be a source on the routing wheel,
+ * where every knob picks it and sets its own depth, and the outputs include CONT and PULS.
  *
- * A corrupt preset byte falls back to these defaults: outputs, which never fight a patched cable.
+ * Out of the box the jacks are 1.3's: Trig In slices, CV In is a wheel source, Trig 1 the slice triggers, Env 1 the
+ * input envelope (TKEO), Trig 2 the contour (CONT) and Env 2 the pulses (PULS). The 6pm pips never follow any of
+ * this — they always show the followers.
  *
- * main.cpp applies the Plan to the hardware; tests/host checks every
- * combination of it, so the logic that ships is the logic that is tested.
+ * A corrupt preset byte falls back to that jack's default.
+ *
+ * main.cpp applies this to the hardware; tests/host checks it, so the logic that ships is the logic that is tested.
  */
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 
 namespace jacks {
 
-/* What a jack can carry. Byte values are stored in presets — append only. */
-enum Signal : uint8_t
+/* What a jack can do. Byte values are stored in presets and are the programmer's enum indices — append only. */
+enum Function : uint8_t
 {
-    kInTrig  = 0,   // a pulse on every slice the engine takes
-    kOutTrig = 1,   // a pulse on each kept output-follower transient
-    kInEnv   = 2,   // input follower envelope
-    kOutEnv  = 3,   // output follower envelope
-    kInCont  = 4,   // the input side's accent contour (CONT: a smoothstep from hit to hit, lib/Contour.h)
-    kOutCont = 5,   // the output side's
-    kInPuls  = 6,   // the input side's pulses (PULS: a Gaussian per hit, lib/Pulse.h)
-    kOutPuls = 7,   // the output side's
-    kNumSignals
+    kPitch = 0, kStretch, kThreshold, kGrainSize, kQuality, kFeedback,   // CV in, straight to that knob
+    kSlice,                                                              // trigger in: a slice on every rising edge
+    kInputEnvelope, kOutputEnvelope,                                     // out: the followers' envelopes
+    kSliceTrigger, kOutputTransient,                                     // out: a pulse per slice / per kept output transient
+    kInputContour, kOutputContour,                                       // out: CONT (lib/Contour.h)
+    kInputPulses, kOutputPulses,                                         // out: PULS (lib/Pulse.h)
+    kWheelSource,                                                        // CV in, a source on the routing wheel
+    kNumFunctions
 };
 
-/* Jack order, also the order of Plan's arrays. */
-enum Jack : uint8_t { kTrig1 = 0, kEnv1 = 1, kTrig2 = 2, kEnv2 = 3, kNumJacks };
-
-constexpr float kTrigVolts = 5.0f;   // a high trigger
-constexpr float kEnvVolts  = 5.0f;   // envelope full scale (0..1 → 0..5 V)
+enum Jack : uint8_t { kJ3 = 0, kJ4, kJ5, kJ6, kJ7, kJ8, kNumJacks };
+constexpr uint8_t  kNumDestinations = 6;
+constexpr uint8_t  kBytes      = kNumJacks + 1;
+constexpr uint32_t kSchemaHash = 0x4a41434cu;
+constexpr float    kTrigVolts  = 5.0f;   // a high trigger
+constexpr float    kEnvVolts   = 5.0f;   // envelope full scale (0..1 → 0..5 V)
 
 struct Options
 {
-    bool    cvIn        = false;     // Trig 1 / Env 1 as CV inputs
-    bool    outFollower = false;     // the output follower's signals among the mod sources
-    uint8_t trig2       = kInCont;   // what Trig 2 carries
-    uint8_t env2        = kInPuls;   // what Env 2 carries
+    uint8_t function[kNumJacks] = {
+        kSlice, kWheelSource, kSliceTrigger, kInputEnvelope, kInputContour, kInputPulses,
+    };
+    bool outFollower = false;   // the output follower's signals among the wheel's sources
 };
+
+inline bool operator==(const Options& a, const Options& b)
+{
+    for (uint8_t j = 0; j < kNumJacks; ++j)
+        if (a.function[j] != b.function[j]) return false;
+    return a.outFollower == b.outFollower;
+}
+inline bool operator!=(const Options& a, const Options& b) { return !(a == b); }
+
+inline uint8_t FunctionAt(const Options& o, uint8_t jack)
+{
+    return o.function[jack] < kNumFunctions ? o.function[jack] : Options{}.function[jack];
+}
+inline bool IsCvInput(uint8_t f)     { return f < kNumDestinations; }
+inline bool IsOutput(uint8_t f)      { return f >= kInputEnvelope && f <= kOutputPulses; }
+inline bool IsWheelSource(uint8_t f) { return f == kWheelSource; }
+
+/* Preset bytes: one function per jack, then the output-follower flag. */
+inline void Encode(const Options& o, uint8_t* out)
+{
+    for (uint8_t j = 0; j < kNumJacks; ++j) out[j] = FunctionAt(o, j);
+    out[kNumJacks] = o.outFollower ? 1 : 0;
+}
+inline Options Decode(const uint8_t* in)
+{
+    Options o;
+    for (uint8_t j = 0; j < kNumJacks; ++j)
+        if (in[j] < kNumFunctions) o.function[j] = in[j];
+    o.outFollower = in[kNumJacks] == 1;
+    return o;
+}
 
 /* The live follower signals, sampled at the control rate. */
 struct Signals
@@ -64,60 +98,141 @@ struct Signals
 /* Per jack: driven as an output, and if so at what voltage. */
 struct Plan
 {
-    bool  output[kNumJacks];
-    float volts [kNumJacks];
+    bool  output[kNumJacks] = {};
+    float volts [kNumJacks] = {};
 };
 
-inline float Volts(uint8_t sig, const Signals& s)
+inline float EnvelopeVolts(float e)
 {
-    auto env = [](float e) { return (e < 0.0f ? 0.0f : e > 1.0f ? 1.0f : e) * kEnvVolts; };
-    switch (sig)
-    {
-        case kInTrig:  return s.inTrig  ? kTrigVolts : 0.0f;
-        case kOutTrig: return s.outTrig ? kTrigVolts : 0.0f;
-        case kInEnv:   return env(s.inEnv);
-        case kOutEnv:  return env(s.outEnv);
-        case kInCont:  return env(s.inCont);    // (a contour is a CV like an envelope: 0..5 V)
-        case kOutCont: return env(s.outCont);
-        case kInPuls:  return env(s.inPuls);
-        case kOutPuls: return env(s.outPuls);
-        default:       return 0.0f;
-    }
+    if (!std::isfinite(e)) return 0.0f;
+    return (e < 0.0f ? 0.0f : e > 1.0f ? 1.0f : e) * kEnvVolts;
 }
 
 inline Plan Route(const Options& o, const Signals& s)
 {
-    Plan p{};
-    p.output[kTrig1] = !o.cvIn;
-    p.output[kEnv1]  = !o.cvIn;
-    p.output[kTrig2] = true;
-    p.output[kEnv2]  = true;
-    p.volts[kTrig1]  = o.cvIn ? 0.0f : Volts(kInTrig, s);
-    p.volts[kEnv1]   = o.cvIn ? 0.0f : Volts(kInEnv,  s);
-    p.volts[kTrig2]  = Volts(o.trig2, s);
-    p.volts[kEnv2]   = Volts(o.env2,  s);
+    Plan p;
+    for (uint8_t j = 0; j < kNumJacks; ++j)
+    {
+        const uint8_t f = FunctionAt(o, j);
+        p.output[j] = IsOutput(f);
+        switch (f)
+        {
+            case kInputEnvelope:   p.volts[j] = EnvelopeVolts(s.inEnv);  break;
+            case kOutputEnvelope:  p.volts[j] = EnvelopeVolts(s.outEnv); break;
+            case kSliceTrigger:    p.volts[j] = s.inTrig  ? kTrigVolts : 0.0f; break;
+            case kOutputTransient: p.volts[j] = s.outTrig ? kTrigVolts : 0.0f; break;
+            case kInputContour:    p.volts[j] = EnvelopeVolts(s.inCont);  break;   // (a contour is a CV like an envelope: 0..5 V)
+            case kOutputContour:   p.volts[j] = EnvelopeVolts(s.outCont); break;
+            case kInputPulses:     p.volts[j] = EnvelopeVolts(s.inPuls);  break;
+            case kOutputPulses:    p.volts[j] = EnvelopeVolts(s.outPuls); break;
+            default: break;
+        }
+    }
     return p;
 }
 
-/* Preset bytes: [0] the jacks' mode, [1] trig2, [2] env2. Byte 0 is 0 / 1 (cvIn) as 1.2 wrote it, plus 2 when the
- * output follower is among the mod sources (a bit of a byte that existed: a new byte would change the preset's size
- * and lose every save). Anything out of range — a corrupt or foreign record — falls back to the defaults. */
-constexpr uint8_t kBytes = 3;
-
-inline void Encode(const Options& o, uint8_t* out)
+/** Sum calibrated jack voltages by destination. Five volts spans the full
+ * parameter range. Do not clip individual inputs before they can cancel. */
+inline void CvInputs(const Options& o, const float* volts, float* destinations)
 {
-    out[0] = (uint8_t)((o.cvIn ? 1 : 0) | (o.outFollower ? 2 : 0));
-    out[1] = o.trig2;
-    out[2] = o.env2;
+    for (uint8_t p = 0; p < kNumDestinations; ++p) destinations[p] = 0.0f;
+    for (uint8_t j = 0; j < kNumJacks; ++j)
+    {
+        const uint8_t f = FunctionAt(o, j);
+        if (!IsCvInput(f) || !std::isfinite(volts[j])) continue;
+        destinations[f] += volts[j] / 5.0f;
+    }
 }
 
-inline Options Decode(const uint8_t* in)
+/** A Schmitt edge detector for every slice input. Entering Slice waits for a
+ * low level, so a held gate or the jack's previous output cannot fire it. */
+class SliceInputs
 {
-    Options o;
-    if (in[0] <= 3) { o.cvIn = (in[0] & 1) != 0; o.outFollower = (in[0] & 2) != 0; }
-    o.trig2 = (in[1] < kNumSignals) ? in[1] : Options{}.trig2;
-    o.env2  = (in[2] < kNumSignals) ? in[2] : Options{}.env2;
-    return o;
-}
+  public:
+    bool Poll(const Options& o, const float* volts, const bool* inputReady)
+    {
+        bool fired = false;
+        for (uint8_t j = 0; j < kNumJacks; ++j)
+        {
+            const bool enabled = FunctionAt(o, j) == kSlice && inputReady[j]
+                                 && std::isfinite(volts[j]);
+            const float level = volts[j];
+            if (!enabled || !active_[j])
+                armed_[j] = enabled && level < 1.0f;
+            else if (armed_[j] && level > 2.0f)
+            {
+                armed_[j] = false;
+                fired = true;
+            }
+            else if (level < 1.0f)
+                armed_[j] = true;
+            active_[j] = enabled;
+        }
+        return fired;
+    }
+  private:
+    bool active_[kNumJacks] = {};
+    bool armed_[kNumJacks] = {};
+};
+
+/** Stage all six DAC targets, latch the shared DAC once, then connect new
+ * outputs. Failed writes and direction changes are retried on the next poll.
+ * Board is AlchemyLabV2 in firmware and a recording fake in host tests. */
+class OutputDriver
+{
+  public:
+    bool InputReady(uint8_t j) const { return input_ready_[j]; }
+
+    template <typename Board>
+    void ReadInputs(Board& hw, float* volts, bool* ready = nullptr) const
+    {
+        for (uint8_t j = 0; j < kNumJacks; ++j)
+        {
+            const bool input = input_ready_[j] && !hw.cv_jacks[j].IsCvOutput();
+            // Value() is raw ADC normalization, not a calibrated voltage.
+            volts[j] = input ? hw.cv_jacks[j].Volts() : 0.0f;
+            if (ready) ready[j] = input;
+        }
+    }
+
+    template <typename Board>
+    void Apply(Board& hw, const Plan& p)
+    {
+        bool staged[kNumJacks] = {};
+        for (uint8_t j = 0; j < kNumJacks; ++j)
+        {
+            auto& jack = hw.cv_jacks[j];
+            if (!p.output[j])
+            {
+                valid_[j] = false;
+                const bool was_output = jack.IsCvOutput();
+                if (was_output) jack.DisableCvOutput();
+                input_ready_[j] = !was_output && !jack.IsCvOutput();
+                continue;
+            }
+            input_ready_[j] = false;
+            /* Write only on a real change (a trigger edge is 5 V). Env 2 streams, as it always has. */
+            if (j != kJ8 && valid_[j] && jack.IsCvOutput() && std::fabs(p.volts[j] - written_[j]) <= 0.02f)
+                continue;
+            // A failed shared-DAC latch leaves the staged shadow pending.
+            // Force the next poll to replace it even if the target returns
+            // to the last successfully written value.
+            valid_[j] = false;
+            staged[j] = jack.StageVolts(p.volts[j]);
+        }
+        if (!hw.FlushCvOutputs()) return;
+        for (uint8_t j = 0; j < kNumJacks; ++j)
+        {
+            if (!staged[j]) continue;
+            written_[j] = p.volts[j];
+            valid_[j] = true;
+            if (!hw.cv_jacks[j].IsCvOutput()) hw.cv_jacks[j].EnableCvOutput();
+        }
+    }
+  private:
+    float written_[kNumJacks] = {};
+    bool valid_[kNumJacks] = {};
+    bool input_ready_[kNumJacks] = {};
+};
 
 } // namespace jacks

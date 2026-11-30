@@ -66,30 +66,46 @@ inline bool SetSecondary(alchemy::PotState* states, alchemy::PotState& band,
     return true;
 }
 
+// The feedback and envelope page: its P2 is the control Secondary P6 holds.
+inline bool SetDiffusion(alchemy::PotState* states, alchemy::PotState* secondary, unsigned stored,
+                         uint16_t offset, const uint8_t* data, uint16_t size,
+                         const float* phys)
+{
+    unsigned pot;
+    float value;
+    if (!ReadNorm(offset, data, size, stored, pot, value)) return false;
+    if (pot == 1)
+        return SetSecondary(secondary, states[1], 5 * sizeof(float), data, size, phys);
+    states[pot].stored = value;
+    alchemy::InitCatch(states[pot], phys[pot]);
+    return true;
+}
+
+/* Options bytes: [0] snap target, [1..6] each jack's function, [7] the output
+ * follower among the wheel's sources. */
 inline bool SetOptions(uint8_t& snap, jacks::Options& options, bool* routeCaught,
                        uint16_t offset, const uint8_t* data, uint16_t size)
 {
     if (size != 1 || offset > jacks::kBytes) return false;
     const uint8_t value = data[0];
-    switch (offset)
+    if (offset == 0)
     {
-        case 0:
-            if (value > 1) return false;
-            snap = value;
-            break;
-        case 1:
-            if (value > 3) return false;
-            options.cvIn = (value & 1) != 0;
-            options.outFollower = (value & 2) != 0;
-            // Changing the source wheel also changes its pickup zones.
-            for (uint8_t p = 0; p < NUM_POTS; ++p) routeCaught[p] = false;
-            break;
-        case 2:
-        case 3:
-            if (value >= jacks::kNumSignals) return false;
-            (offset == 2 ? options.trig2 : options.env2) = value;
-            break;
+        if (value > 1) return false;
+        snap = value;
+        return true;
     }
+    if (offset <= jacks::kNumJacks)
+    {
+        if (value >= jacks::kNumFunctions) return false;
+        options.function[offset - 1] = value;
+    }
+    else
+    {
+        if (value > 1) return false;
+        options.outFollower = value != 0;
+    }
+    // Changing the source wheel also changes its pickup zones.
+    for (uint8_t p = 0; p < NUM_POTS; ++p) routeCaught[p] = false;
     return true;
 }
 
