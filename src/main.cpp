@@ -96,6 +96,7 @@
 #include "hardware.h"
 #include "host_controls.h"
 #include "control_state.h"
+#include "control_values.h"
 #include "preset_history.h"
 #include "git_stamp.h"                   /* CAPICOLA_GIT_HASH, per build */
 #include "jack_routing.h"                /* which signal drives which CV jack */
@@ -1851,7 +1852,10 @@ static void OnFrame()
         if (g.commit)
         {
             g.commit = false;
-            pager.SetStored(0, p, g.heldNorm, loop.Phys());
+            /* The gesture held what was playing, modulation included: store the knob's own share, so a
+             * source still riding it isn't added a second time. */
+            pager.SetStored(0, p, controls::BaseForEffective(g.heldNorm, modRouter.DeltaAtPage(0, p)),
+                            loop.Phys());
         }
         g.view.stored = pager.Stored(0, p);
         g.view.caught = (pager.Page() == 0) ? pager.Caught(p) : true;

@@ -3,6 +3,7 @@
 #include <limits>
 #include <initializer_list>
 #include "jack_routing.h"
+#include "control_values.h"
 
 static int failures = 0;
 static int checks = 0;
@@ -315,6 +316,15 @@ static void calibrated_inputs()
     CHECK(slices.Poll(o, volts, ready));
 }
 
+static void gesture_base_values()
+{
+    // A flipped target of 0.4 with +0.1 CV must store 0.3, not 0.4.
+    NEAR(controls::BaseForEffective(0.4f, 0.1f), 0.3f);
+    NEAR(controls::BaseForEffective(0.7f, -0.15f) - 0.15f, 0.7f);
+    NEAR(controls::BaseForEffective(0.1f, 0.4f), 0.0f);
+    NEAR(controls::BaseForEffective(0.9f, -0.4f), 1.0f);
+}
+
 int main()
 {
     storage();
@@ -324,6 +334,7 @@ int main()
     hardware_switching();
     failed_write_then_return_to_previous_value();
     calibrated_inputs();
+    gesture_base_values();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
