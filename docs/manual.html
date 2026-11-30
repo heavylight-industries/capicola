@@ -45712,7 +45712,7 @@ Z" />
       <div class="hint" id="hint">Click any knob, button or jack</div>
       <div class="jacks" id="jacks" role="group" aria-label="Trig 1 and Env 1 jacks">
         <span>Trig 1 / Env 1</span>
-        <button data-jacks="0">Outputs</button><button data-jacks="1">CV inputs</button>
+        <button data-jacks="0">Outputs</button><button data-jacks="1">Routing sources</button>
       </div>
     </figure>
     <nav class="list" id="list" aria-label="Controls"></nav>
@@ -45735,7 +45735,7 @@ const C = {
   blue:   "#1e6eff", ice: "#96d2ff", orange: "#ff6e0f",
   violet: "#a028ff", pink: "#ff3c96", teal: "#00dcc8", indigo: "#7846ff", center: "#8a8a8a",
   silk:   "#d6d2c4", green: "#14ff28", white: "#fff1e2",
-  magenta: "#ff0096", lime: "#aaff00", cyan: "#00beff", lavender: "#9678ff",
+  magenta: "#ff0096", lime: "#aaff00", cyan: "#00beff", lavender: "#9678ff", yellow: "#ffc800",
   cap: "#26251f", capEdge: "#3a3931", pointer: "#d6d2c4", hole: "#0b0c09"
 };
 
@@ -45758,23 +45758,24 @@ replaces the oldest. Panel saves name themselves <strong>Save 1</strong>,
 <strong>Save 2</strong> and so on, so the programmer shows their order; a name you give
 a save in the programmer is kept. Recall an older one from the web programmer: load it
 onto the module, then save from the panel to make it your latest. Presets include Primary, Depth, Routing,
-Engine settings, Feedback Tone and Options. Size, Width, Fold and Delay are not saved or restored.`;
+Engine settings, Feedback &amp; Mod and Options.`;
 const SNAP_TARGET = `<strong>Shift Snap Target</strong> (web programmer, Options) picks where
 a knob snaps: <strong>Factory</strong>, or <strong>Save point</strong>, its value in your latest save (slot 1),
 so each knob toggles between where you are and where you saved. Save point falls back
-to factory while nothing is saved. Size, Width, Fold and Delay always use their factory targets
-because they are not saved.`;
+to factory while nothing is saved. Comb Size, Pulse Width, Mod Fold and Mod Delay always snap to
+their factory values.`;
 
-const JACK_MODE = `Out of the box all four jacks are outputs. Set <strong>Trig 1 / Env 1 Jacks</strong>
-to CV inputs (web programmer, Options) to turn <strong>Trig 1</strong> and <strong>Env 1</strong>
-into two more CV inputs, <strong>CV 2</strong> and <strong>CV 3</strong>: every routing knob
-then gains two segments for them, purple and green. The same option can add the output
-follower's signals to the routing knobs. Saved with each preset.`;
+const JACK_ASSIGN = `Each of the six CV jacks has its own function (web programmer, Options): a CV
+input straight to one Primary knob, where 5 V is the knob's full range; a slice trigger input; an
+output; or a <strong>Routing source</strong>, which gives the jack its own segment on every routing
+knob. <strong>Output Follower Mods</strong> adds the output follower's envelope, pulses and contour
+to the routing knobs. Saved with each preset.`;
+const JACK_ANY = `Like the other CV jacks, it can be given a different function in the web
+programmer's Options.`;
 
-const JACK_OUTS = `<strong>Trig 2</strong> and <strong>Env 2</strong> each carry any of eight
-signals: input triggers (every slice), output triggers, the input envelope, the output
-envelope, the input or output contour, or the input or output pulses (web programmer,
-Options). A contour is the accent line of the hits: at each hit it
+const JACK_OUTS = `A jack set to an output carries one of eight signals: slice triggers,
+output transients, the input envelope, the output envelope, the input or output contour, or the
+input or output pulses (web programmer, Options). A contour is the accent line of the hits: at each hit it
 glides, smoothly, to that hit's strength, taking as long as the gap since the hit before,
 and holds until the next, so it never dips between hits. The pulses are a Gaussian on every hit, as
 tall as the hit is strong, their width on the Feedback & Mod page. By default Trig 2
@@ -45870,23 +45871,25 @@ const JACKS = [
   { l: "Trig In", kicker: "Jack · trigger in",
     facts: [["Fires", "Rising edge, ~+2 V"], ["Re-arms", "~+1 V"]],
     body: `<p>External slice trigger. Every rising edge is taken, even with auto-slicing
-      muted at the top of P3. Shares B2's dark flash.</p>`,
+      muted at the top of P3. Shares B2's dark flash.</p>
+      <p>${JACK_ANY}</p>`,
     see: ["b2", "perf:2", "j:2"] },
-  { l: "Trig 1", kicker: "Jack · trigger out · or CV 2 in",
+  { l: "Trig 1", kicker: "Jack · trigger out",
     facts: [["Default", "0 / 5 V, 10 ms pulse on every slice"],
-            ["As input", "CV 2, the purple routing segment"], ["Pip", "P3 shows slice triggers"]],
+            ["As a routing source", "CV 2, the purple routing segment"], ["Pip", "P3 shows slice triggers"]],
     body: `<p>It pulses once per slice that actually happens: detected
       transients, B2 presses and Trig In edges alike. Each detector has a 23 ms hold-off; a long ${L("secondary:1", "fade")} thins automatic slices
       further. Manual and external slices bypass the detector hold-off.</p>
-      <p>Set to CV inputs, it becomes ${L("routing:", "CV 2")}: a bipolar CV input with its
-      own segment on every routing knob.</p>`,
+      <p>Set to Routing source, it becomes ${L("routing:", "CV 2")}: a bipolar CV input with its
+      own segment on every routing knob. ${JACK_ANY}</p>`,
     see: ["perf:2", "secondary:1", "j:3"] },
-  { l: "Trig 2", kicker: "Jack · any signal out",
+  { l: "Trig 2", kicker: "Jack · contour out",
     facts: [["Range", "0 – 5 V, or 0 / 5 V pulses"], ["Default", "Input contour"],
             ["Pip", "P4 shows the input contour"]],
     body: `<p>${JACK_OUTS}</p>
-      <p>Output triggers are a pulse on each transient the output follower keeps, with the
-      same 23 ms hold-off. They never slice anything.</p>`,
+      <p>Output transients are a pulse on each transient the output follower keeps, with the
+      same 23 ms hold-off. They never slice anything.</p>
+      <p>${JACK_ANY}</p>`,
     see: ["j:2", "j:8"] },
   { l: "Out L", kicker: "Jack · audio out",
     body: `<p>Left output, after the dry/wet mix. There is no dry normalling in
@@ -45897,23 +45900,24 @@ const JACKS = [
   { l: "CV In", kicker: "Jack · CV in",
     facts: [["Range", "Eurorack bipolar"]],
     body: `<p>The external modulation source, routable to any Primary knob from the
-      ${L("routing:", "Routing")} page. Bipolar, like CV 2 and CV 3 on the Trig 1 and Env 1
-      jacks.</p>`,
+      ${L("routing:", "Routing")} page. Bipolar.</p>
+      <p>${JACK_ANY}</p>`,
     see: ["routing:0", "depth:0"] },
-  { l: "Env 1", kicker: "Jack · envelope out · or CV 3 in",
+  { l: "Env 1", kicker: "Jack · envelope out",
     facts: [["Default", "0 – 5 V input envelope (TKEO)"],
-            ["As input", "CV 3, the green routing segment"],
+            ["As a routing source", "CV 3, the green routing segment"],
             ["Pip", "P5 shows the input envelope; red on input clip"]],
     body: `<p>It carries the input follower's envelope, the same signal the Routing page
       offers as TKEO.</p>
-      <p>Set to CV inputs, it becomes ${L("routing:", "CV 3")}: a bipolar CV input with its
-      own segment on every routing knob.</p>`,
+      <p>Set to Routing source, it becomes ${L("routing:", "CV 3")}: a bipolar CV input with its
+      own segment on every routing knob. ${JACK_ANY}</p>`,
     see: ["routing:0", "secondary:0", "j:8"] },
-  { l: "Env 2", kicker: "Jack · any signal out",
+  { l: "Env 2", kicker: "Jack · pulses out",
     facts: [["Range", "0 – 5 V"], ["Default", "Input pulses"],
             ["Pip", "P6 shows the input pulses"]],
     body: `<p>${JACK_OUTS}</p>
-      <p>The output envelope is taken from the post-mix sum.</p>`,
+      <p>The output envelope is taken from the post-mix sum.</p>
+      <p>${JACK_ANY}</p>`,
     see: ["routing:0", "j:7"] },
   { l: "Out R", kicker: "Jack · audio out",
     body: `<p>Right output, after the dry/wet mix.</p>`, see: ["j:4"] },
@@ -46062,18 +46066,22 @@ const VIEWS = {
         <span><i style="color:${C.blue};background:${C.blue}"></i>Blue · the output follower's TKEO (with the output follower on)</span>
         <span><i style="color:${C.cyan};background:${C.cyan}"></i>Cyan · the output's pulses (with the output follower on)</span>
         <span><i style="color:${C.lavender};background:${C.lavender}"></i>Lavender · the output's contour (with the output follower on)</span>
-        <span><i style="color:${C.violet};background:${C.violet}"></i>Purple · CV 2, the Trig 1 jack as an input</span>
-        <span><i style="color:${C.green};background:${C.green}"></i>Green · CV 3, the Env 1 jack as an input</span>
+        <span><i style="color:${C.violet};background:${C.violet}"></i>Purple · CV 2, the Trig 1 jack as a routing source</span>
+        <span><i style="color:${C.green};background:${C.green}"></i>Green · CV 3, the Env 1 jack as a routing source</span>
+        <span><i style="color:${C.teal};background:${C.teal}"></i>Teal · the Trig In jack as a routing source</span>
+        <span><i style="color:${C.yellow};background:${C.yellow}"></i>Yellow · the Trig 2 jack as a routing source</span>
+        <span><i style="color:${C.ice};background:${C.ice}"></i>Ice · the Env 2 jack as a routing source</span>
       </div>
       <p>The selected segment glows with its source's live level, so you can see whether
       anything is arriving. The default is the input follower; how hard each source
       pushes is set on the ${L("depth:", "Depth")} page.</p>
       <p><strong>Play it live.</strong> Switching a knob's source crossfades from the old one over 50 ms.
       ${L("gestures:all", "Hold <kbd>B3</kbd> and turn one knob")} to step all six along their wheels together.</p>
-      <p>${JACK_MODE}</p>`,
+      <p>The white segment is there while CV In is a routing source, as it is out of the box.</p>
+      <p>${JACK_ASSIGN}</p>`,
     knobs: ["Pitch", "Stretch", "Threshold", "Grain Size", "Quality", "Feedback"].map((t, i) => ({
       l: `${t === "Threshold" ? "Thresh." : t} Mod Source`, ring: zones(0),   /* fits the programmer */
-      facts: [["Zones", "TKEO · Pulses · Contour · CV In, + the output follower's three, + CV 2 · CV 3 with the jacks as inputs"],
+      facts: [["Zones", "TKEO · Pulses · Contour · CV In, + the output follower's three, + each jack set to Routing source"],
               ["Default", "TKEO"]],
       body: `<p>Modulation source for ${L(`perf:${i}`, t)}.</p>` + [
         `<p>Pitch is bipolar, so the bipolar CV In can sweep it through noon in both directions.</p>`,
@@ -46147,12 +46155,11 @@ const VIEWS = {
     overview: `<p>An adaptive comb inside the ${L("perf:5", "feedback loop")}, after its
       ${L("diffusion:1", "bandpass")}: the feedback comes back from taps a length L behind it, so it
       repeats every L. L comes from the sound itself, from the keyframes: from one period of what is
-      playing up to the grain's length. Size, Width, Fold and Delay are not saved: they start at their defaults on
-      every boot and stay unchanged when a preset is loaded. Feedback Tone is saved with the rest. P3 sets the width of the pulse outputs, P4 folds the hits behind the contour
+      playing up to the grain's length. P3 sets the width of the pulse outputs, P4 folds the hits behind the contour
       and pulse outputs, P5 delays them. P6 is unused.</p>`,
     knobs: [
       { l: "Comb Size", ring: sweep(0.0, C.indigo),
-        facts: [["Range", "Off → one period → the grain"], ["Default", "Off"], ["Saved", "No"]],
+        facts: [["Range", "Off → one period → the grain"], ["Default", "Off"]],
         body: `<p>Fully down, the comb is off and the feedback is exactly as it is without one.
           Just above, the comb comes in with L at one period of the material (a pitched comb that
           follows its tone); turning it up stretches L towards the grain's length, set by
@@ -46163,28 +46170,27 @@ const VIEWS = {
           ring turns into a cloud of repeats. It only acts while ${L("perf:5", "Feedback")} is up.</p>`,
         see: ["perf:5", "perf:3"] },
       { l: "Feedback Tone", ring: sweep(0.29, C.indigo),
-        facts: [["Range", "100 Hz – 21.6 kHz, exponential"], ["Default", "≈ 480 Hz"], ["Saved", "Yes"]],
+        facts: [["Range", "100 Hz – 21.6 kHz, exponential"], ["Default", "≈ 480 Hz"]],
         body: `<p>Centre of the bandpass inside the ${L("perf:5", "feedback loop")}. It sets the tonality of
-          whatever the loop regenerates. (It used to be the Engine settings page's P6; a preset still keeps it
-          there, so old saves load it as they were.)</p>`,
+          whatever the loop regenerates.</p>`,
         see: ["perf:5"] },
       { l: "Pulse Width", ring: sweep(0.19, C.indigo),
-        facts: [["Range", "25 ms – 1 s, exponential"], ["Default", "50 ms"], ["Saved", "No"]],
+        facts: [["Range", "25 ms – 1 s, exponential"], ["Default", "50 ms"]],
         body: `<p>The width of the pulses on the pulse outputs: a Gaussian on every hit, as tall as the
           hit is strong. Each input pulse peaks on its hit as you hear it and starts from nothing when the
           hit is detected, a Fade earlier, so its rise is short and its fall is this wide: widen it to
           thicken the decays. Output pulses start at their peak. Turning it reshapes the pulses in flight
-          smoothly. Not saved.</p>`,
+          smoothly.</p>`,
         see: ["secondary:1"] },
       { l: "Mod Fold", ring: sweep(0.0, C.indigo),
-        facts: [["Range", "None → four folds"], ["Default", "None"], ["Saved", "No"]],
+        facts: [["Range", "None → four folds"], ["Default", "None"]],
         body: `<p>Folds each hit's strength through a sine before the contour and pulse outputs draw
           it. Turned up, loud hits fold back down and past zero while quieter ones rise, so the accents
           of both reorder together; a negative strength makes the contour go below zero and its pulse
           dip. It works on each hit's strength, never on the signal, so it adds no aliasing.</p>`,
         see: ["diffusion:2"] },
       { l: "Mod Delay", ring: sweep(0.0, C.indigo),
-        facts: [["Range", "0 – 500 ms, linear"], ["Default", "0"], ["Saved", "No"]],
+        facts: [["Range", "0 – 500 ms, linear"], ["Default", "0"]],
         body: `<p>Moves the contour and pulse outputs later than the hits that make them, for
           off-beat and swung modulation. A delayed pulse also knows its hit sooner, so it has room to
           rise as slowly as it falls.</p>`,
@@ -46217,15 +46223,14 @@ const VIEWS = {
         facts: [["Gesture", "Hold B1 + B3 for 0.5 s"], ["Affects", "All five knob pages"],
                 ["Confirms", "Three white flashes"]],
         body: `<p>Every knob page returns to its factory defaults, whichever page you're on. Your
-          save is untouched. ${L("gestures:load", "<kbd>B2</kbd>+<kbd>B3</kbd>")} restores saved controls;
-          Size, Width, Fold and Delay remain at their reset defaults because they are not saved.</p>`,
+          save is untouched. ${L("gestures:load", "<kbd>B2</kbd>+<kbd>B3</kbd>")} restores saved controls.</p>`,
         see: ["gestures:save", "gestures:load", "gestures:snap"] },
       { id: "save", l: "Save", lit: { b: [0, 1] },
         facts: [["Gesture", "Hold B1 + B2 for 0.33 s"], ["Writes", "Slot 1, the boot slot"],
                 ["History", "The save it replaces joins slots 2–16; the oldest drops off"],
                 ["Confirms", "Three white flashes"]],
-        body: `<p>Saves Primary, Depth, Routing, Engine settings, Feedback Tone and Options as the
-          boot state. Size, Width, Fold and Delay are not saved. Three white flashes confirm a successful
+        body: `<p>Saves Primary, Depth, Routing, Engine settings, Feedback &amp; Mod and Options as the
+          boot state. Three white flashes confirm a successful
           save; if saving fails, there is no confirmation and the previous boot preset is kept.</p>
           <p>${HISTORY}</p>`,
         see: ["gestures:load", "gestures:reset"] },
@@ -46233,9 +46238,7 @@ const VIEWS = {
         facts: [["Gesture", "Hold B2 + B3 for 0.5 s"], ["Reads", "Slot 1; nothing if empty"],
                 ["At power-up", "Slot 1, or factory defaults if empty"],
                 ["Confirms", "Three white flashes"]],
-        body: `<p>Restores the saved controls. Catch pips show on any setting that was different.
-          Size, Width, Fold and Delay stay unchanged: loading cannot restore their values from before a
-          ${L("gestures:reset", "factory reset")}.</p>
+        body: `<p>Restores the saved controls. Catch pips show on any setting that was different.</p>
           <p>Older saves in the history are loaded from the web programmer over USB.</p>`,
         see: ["gestures:save", "gestures:reset"] },
       { id: "pingpong", l: "Polarity Flip", lit: { b: [1], k: [0, 1] },
@@ -46343,7 +46346,7 @@ function knobDisplay([cx, cy], spec) {
     else if (f < -0.005) s += ringArc(cx, cy, 0.5 + f, 0.5, spec.n);
     else s += ringArc(cx, cy, 0.495, 0.505, C.center, RING_W, false);
   } else if (spec.t === "zones") {
-    /* The firmware's wheel (Sources()): TKEO, pulses, contour, CV In, + CV 2 / CV 3 with the jacks as inputs; the
+    /* The firmware's wheel (Sources()): TKEO, pulses, contour, CV In, + CV 2 / CV 3 with Trig 1 and Env 1 as routing sources; the
      * arc split evenly among them (border LEDs blend on the unit). */
     const zc = [C.orange, C.magenta, C.lime, C.white].concat(state.jacksIn ? [C.violet, C.green] : []);
     zc.forEach((c, z) => {

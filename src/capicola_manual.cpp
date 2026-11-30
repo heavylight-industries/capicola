@@ -65,7 +65,7 @@ static VirtualButton b2 = VirtualButton(kButtonB2, manual_text::kButtonName[1])
 static VirtualButton b3 = VirtualButton(kButtonB3, manual_text::kButtonName[2])
     .Ident("b3")
     .Role(VirtualButton::Role::Modal)
-    .Action("click", "Routing / Secondary")
+    .Action("click", "Engine / Feedback & Mod / Routing")
     .Action("hold", "Control all on Routing and Depth; elsewhere Shift, snap knobs to their target");
 
 /* ── Routing-page fields ──────────────────────────────────────────────────

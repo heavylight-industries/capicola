@@ -50,9 +50,7 @@ That being said, I used AI to assist the creation of the documentation and the l
 
 The SDK submodule is pinned to [v0.13.0](https://github.com/hermetic-modular/alchemy-sdk/releases/tag/v0.13.0).
 HostLink fast reads and targeted edits cover Primary, Depth, Mod Routing,
-Engine settings, and Options. Preset names use the full-state path.
-Size, Width, Fold and Delay are not saved in presets; they reset on
-boot and remain unchanged on preset load. Feedback Tone is saved.
+Engine settings, Feedback & Mod, and Options. Preset names use the full-state path.
 
 Requires `cmake ≥ 3.21`, `ninja`, `arm-none-eabi-gcc` (verified with 15.2.1),
 and `dfu-util` for flashing.

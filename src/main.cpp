@@ -21,8 +21,8 @@
  * B2 flashes OFF on a trigger.
  *
  *   B1  perf (orange) → mod depth (pink)
- *   B3  engine settings (teal, the "secondary" page in code) → feedback and envelope settings (indigo, the
- *       "diffusion" slot in code) → mod routing (blue); engine settings first from boot
+ *   B3  engine settings (teal, the "secondary" page in code) → Feedback & Mod (indigo, the
+ *       "diffusion" page in code) → mod routing (blue); engine settings first from boot
  *
  * Pressing the other group's button jumps to that group's remembered page; the
  * next press of the same button advances within the group.
@@ -30,17 +30,17 @@
  *   Depth:     pot i = bipolar depth (−1..+1) for pot i's modulation; B2 held + a nudge zeroes it.
  *   Routing:   pot i = the source wheel, scaled to the setup (Sources): TKEO (orange, default) / PULS (magenta) /
  *              CONT (lime) / CV IN (white); with the output follower among the mods its TKEO (blue) / PULS
- *              (cyan) / CONT (lavender); with Trig 1 / Env 1 as inputs CV 2 (purple) / CV 3 (green).
+ *              (cyan) / CONT (lavender); then each other jack set to Routing source: Trig 1 = CV 2 (purple), Env 1 =
+ *              CV 3 (green), Trig In (teal), Trig 2 (yellow), Env 2 (ice).
  *              Zone-granular catch; each pot stores its source id.
- *   Engine:    envelope smoothing, fade time, keyframe drive, drive character, MIX dry/wet; P6 free (its
- *              preset slot holds the feedback bandpass, turned on the feedback and envelope page).
+ *   Engine:    envelope smoothing, fade time, keyframe drive, drive character, MIX dry/wet; P6 free (the feedback
+ *              bandpass is turned and saved on the Feedback & Mod page).
  *
- *   Feedback and envelope: P1 the feedback comb (0 = off .. a keyframe period .. the grain, its taps spreading
- *              as it goes), P2 the feedback bandpass (Engine P6's slot), P3 PULS's width, P4 the hits' fold
- *              (CONT and PULS), P5 their delay; P6 dark. Not saved but P2: it boots at its defaults, so saves
- *              keep 1.2.0's preset format.
+ *   Feedback & Mod: P1 the feedback comb (0 = off .. a keyframe period .. the grain, its taps spreading
+ *              as it goes), P2 the feedback bandpass, P3 PULS's width, P4 the hits' fold (CONT and PULS),
+ *              P5 their delay; P6 dark.
  *
- * Routing zones and secondary norms both ride the preset store.
+ * Routing zones and both settings pages' norms ride the preset store.
  *
  * Each button pair is one state move, confirmed with a triple white flash:
  *   B1+B2 held 0.33 s  save persisted controls as the boot state (QSPI slot 0); the save
@@ -64,14 +64,14 @@
  * doesn't page on release.
  *
  *
- * Panel jacks (2×5, panel-final names, code indices in parens):
- *   INL   TRIG IN (cv[0])   TRIG 1·slice (jacks[2])   TRIG 2·out-event (jacks[4])   OUTL
- *   INR   CV IN   (cv[1])   ENV 1·in-env   (jacks[3])   ENV 2·out-env   (jacks[5])   OUTR
- * TRIG IN = external slice trigger (rising edge, always accepted). CV IN = the
- * single external mod CV (eurorack-bipolar). Trig outs are 10 ms 0/5 V pulses,
- * with a 23 ms detector hold-off for automatic events; envelopes
- * are 0..1 → 0..5 V. Same physical channels as the old CV1..CV6 map — only the
- * roles/names changed.
+ * Panel jacks (2×5, panel-final names, cv_jacks index in parens), with what each does out of the box:
+ *   INL   TRIG IN (0) slice   TRIG 1 (2) slice triggers   TRIG 2 (4) CONT   OUTL
+ *   INR   CV IN   (1) wheel   ENV 1  (3) TKEO             ENV 2  (5) PULS   OUTR
+ * Each of the six is assigned its own function in the Options (jack_routing.h): a CV
+ * straight to a knob, a slice trigger in (rising edge, always accepted), an output, or
+ * a routing-wheel source (eurorack-bipolar). Trig outs are 10 ms 0/5 V pulses, with a
+ * 23 ms detector hold-off for automatic events; envelopes, contours and pulses are
+ * 0..1 → 0..5 V.
  *
  * Fade (= latency = retrigger floor) is the secondary page's P2, boot 20 ms.
  * The SDK's ControlLoop owns polling, pot-catch (Pager), CV dispatch, and ring
@@ -122,13 +122,13 @@ using SerialLog = daisy::Logger<daisy::LOGGER_EXTERNAL>;
 static constexpr LedPanel::Rgb kBlue   = {30, 110, 255};   // routing page / out-follower
 static constexpr LedPanel::Rgb kIce    = {150, 210, 255};  // perf bipolar negative
 static constexpr LedPanel::Rgb kOrange = {255, 110, 15};   // perf page / in-follower
-static constexpr LedPanel::Rgb kViolet = {160, 40, 255};   // CV 2 — the Trig 1 jack as an input
+static constexpr LedPanel::Rgb kViolet = {160, 40, 255};   // CV 2 — the Trig 1 jack as a routing source
 static constexpr LedPanel::Rgb kCenter = {90, 90, 90};     // bipolar zero
 static constexpr LedPanel::Rgb kWhite  = {255, 255, 255};
 static constexpr LedPanel::Rgb kPink   = {255, 60, 150};   // depth page / positive depth
 static constexpr LedPanel::Rgb kTeal   = {0, 220, 200};    // secondary page
 static constexpr LedPanel::Rgb kIndigo = {120, 70, 255};   // diffusion page
-static constexpr LedPanel::Rgb kGreen  = {20, 255, 40};    // CV 3 — the Env 1 jack as an input
+static constexpr LedPanel::Rgb kGreen  = {20, 255, 40};    // CV 3 — the Env 1 jack as a routing source
 static constexpr LedPanel::Rgb kCvWhite = {255, 225, 190}; // CV IN — warm, a full-RGB white reads blue
 
 /* Mode color: worn by all three buttons, one hue per page. Activity flashes OFF.
@@ -845,12 +845,11 @@ static void SecApply(uint8_t pot, float v)
  *   P1  Size       the feedback comb               Linear 0..1      default 0 (off)
  *                  (0 = off, 1.2's feedback; then one keyframe period, the taps together, .. the grain's
  *                  length, the taps spread to golden-ratio shares of it)
- *   P2  FB band    the feedback bandpass's centre  (Secondary P6's: its slot, map and store)
+ *   P2  FB band    the feedback bandpass's centre  (Secondary P6's state and map)
  *   P3  Width      PULS's width (sigma)            Exp 25 ms .. 1 s  default 50 ms
  *   P4  Fold       the hits' strengths through a sine folder (CONT and PULS)   Linear 0..1   default 0 (none)
  *   P5  Delay      CONT and PULS later than their hits                         Linear 0..500 ms  default 0
  *   P6             dark
- *   P3..P6         dark, for later
  * P1..P5 ride the preset store (DiffusionStore). Values are norms, applied as
  * they are. */
 static PotState difState[NUM_POTS];
