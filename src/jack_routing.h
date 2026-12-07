@@ -23,23 +23,29 @@
 
 namespace jacks {
 
-/* What a jack can do. Byte values are stored in presets and are the programmer's enum indices — append only. */
+/* What a jack can do. Byte values are stored in presets and are the programmer's enum indices, so their order is
+ * the order of the programmer's list: the inputs, then the outputs from the input's side, then the same four from
+ * the output follower's (heavylight, 2026-12-06; kSchemaHash went with it). Append only from here. */
 enum Function : uint8_t
 {
     kPitch = 0, kStretch, kThreshold, kGrainSize, kQuality, kFeedback,   // CV in, straight to that knob
-    kSlice,                                                              // trigger in: a slice on every rising edge
-    kInputEnvelope, kOutputEnvelope,                                     // out: the followers' envelopes
-    kSliceTrigger, kOutputTransient,                                     // out: a pulse per slice / per kept output transient
-    kInputContour, kOutputContour,                                       // out: CONT (lib/Contour.h)
-    kInputPulses, kOutputPulses,                                         // out: PULS (lib/Pulse.h)
     kWheelSource,                                                        // CV in, a source on the routing wheel
+    kSlice,                                                              // trigger in: a slice on every rising edge
+    kInputEnvelope,                                                      // out: the input follower's envelope
+    kSliceTrigger,                                                       // out: a pulse per slice
+    kInputContour,                                                       // out: CONT (lib/Contour.h)
+    kInputPulses,                                                        // out: PULS (lib/Pulse.h)
+    kOutputEnvelope,                                                     // out: the output follower's envelope
+    kOutputTransient,                                                    // out: a pulse per kept output transient
+    kOutputContour,
+    kOutputPulses,
     kNumFunctions
 };
 
 enum Jack : uint8_t { kJ3 = 0, kJ4, kJ5, kJ6, kJ7, kJ8, kNumJacks };
 constexpr uint8_t  kNumDestinations = 6;
 constexpr uint8_t  kBytes      = kNumJacks + 1;
-constexpr uint32_t kSchemaHash = 0x4a41434cu;
+constexpr uint32_t kSchemaHash = 0x4a41434du;
 constexpr float    kTrigVolts  = 5.0f;   // a high trigger
 constexpr float    kEnvVolts   = 5.0f;   // envelope full scale (0..1 → 0..5 V)
 
@@ -89,10 +95,10 @@ struct Signals
     bool  outTrig = false;   // output-follower pulse currently high
     float inEnv   = 0.0f;    // 0..1
     float outEnv  = 0.0f;    // 0..1
-    float inCont  = 0.0f;    // 0..1
-    float outCont = 0.0f;    // 0..1
-    float inPuls  = 0.0f;    // 0..1
-    float outPuls = 0.0f;    // 0..1
+    float inCont  = 0.0f;    // 0..1; -1..1 once the hits are folded (Mod Fold)
+    float outCont = 0.0f;
+    float inPuls  = 0.0f;
+    float outPuls = 0.0f;
 };
 
 /* Per jack: driven as an output, and if so at what voltage. */
@@ -108,6 +114,13 @@ inline float EnvelopeVolts(float e)
     return (e < 0.0f ? 0.0f : e > 1.0f ? 1.0f : e) * kEnvVolts;
 }
 
+/* A contour or the pulses: an envelope's 0..5 V as they are, and down to -5 V where folding takes them negative. */
+inline float BipolarVolts(float v)
+{
+    if (!std::isfinite(v)) return 0.0f;
+    return (v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v) * kEnvVolts;
+}
+
 inline Plan Route(const Options& o, const Signals& s)
 {
     Plan p;
@@ -121,10 +134,10 @@ inline Plan Route(const Options& o, const Signals& s)
             case kOutputEnvelope:  p.volts[j] = EnvelopeVolts(s.outEnv); break;
             case kSliceTrigger:    p.volts[j] = s.inTrig  ? kTrigVolts : 0.0f; break;
             case kOutputTransient: p.volts[j] = s.outTrig ? kTrigVolts : 0.0f; break;
-            case kInputContour:    p.volts[j] = EnvelopeVolts(s.inCont);  break;   // (a contour is a CV like an envelope: 0..5 V)
-            case kOutputContour:   p.volts[j] = EnvelopeVolts(s.outCont); break;
-            case kInputPulses:     p.volts[j] = EnvelopeVolts(s.inPuls);  break;
-            case kOutputPulses:    p.volts[j] = EnvelopeVolts(s.outPuls); break;
+            case kInputContour:    p.volts[j] = BipolarVolts(s.inCont);  break;
+            case kOutputContour:   p.volts[j] = BipolarVolts(s.outCont); break;
+            case kInputPulses:     p.volts[j] = BipolarVolts(s.inPuls);  break;
+            case kOutputPulses:    p.volts[j] = BipolarVolts(s.outPuls); break;
             default: break;
         }
     }

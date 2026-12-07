@@ -45,9 +45,9 @@ static StereoAlign<kRingFrames> align;   // (small: internal RAM)
 
 #ifdef CAPICOLA_FB_DIFFUSER
 /* The adaptive comb in the feedback loop (lib/AdaptiveComb.h), one per channel, after the feedback bandpass: taps
- * L back, L from the channel's own keyframes, run by the Comb page (P1 Size: 0 = off .. one keyframe period ..
- * the grain's length, its taps spreading as it goes; P2 the feedback bandpass's centre, kept in the Secondary
- * store). In D2 SRAM (.d2_bss, 32 KB a channel). (The
+ * L back, L from the channel's own keyframes, run by the Feedback page (P1 Size: 0 = off .. one keyframe period ..
+ * the grain's length; P3 Spread: the taps together on L .. spread inside it; P2, P4 and P6 its modulation; P5 the
+ * feedback bandpass's centre, kept in the Secondary store). In D2 SRAM (.d2_bss, 32 KB a channel). (The
  * nested all-pass diffuser it replaced, lib/Diffuser.h, cost 15-16 % of every block on the unit.) */
 static AdaptiveComb __attribute__((section(".d2_bss"))) fbComb[2];
 #endif
@@ -146,6 +146,7 @@ void AudioEngine::Init()
 #endif
     fbSvfL.SetControls(kFbFilterFc, 0.01f);
     fbSvfR.SetControls(kFbFilterFc, 0.01f);
+    fbFcT = fbFc = kFbFilterFc;
 
     /* Output-side follower: same chain as the input detectors, run on the final
      * mono-summed output. Never punches — signal source only. */
@@ -168,6 +169,10 @@ void AudioEngine::Init()
     inPeak     = 0.0f;
 
     align.Init();
+    stereoT = stereo = kStereoLinked;
+    stereoSwap = 0;
+    side = 1.0f;
+    align.SetLock(false);
     sparse_l.SubmitRequest(Request::LIVE_EFFECT);
     sparse_r.SubmitRequest(Request::LIVE_EFFECT);
 }
@@ -193,6 +198,27 @@ void AudioEngine::ProcessBlock(const float* in_l, const float* in_r,
     float fbFrom, mixFrom;
     GlideControls(m, fbFrom, mixFrom);
 
+    /* The stereo mode (SetStereoMode). Linked and locked differ only in StereoAlign's rule, mid/side and mono only
+     * in the side's share: those change at once. Between the two pairs what the recorders are fed changes, so the
+     * wet fades out through one block, the mode changes and both recorders slice (what they hold from before is
+     * the other pair's: a slice seats their heads one Fade back, so that much of it is still played), and the next
+     * block fades the wet back in. */
+    const int stereoWant = stereoT;
+    float duckFrom = 1.0f, duckTo = 1.0f;
+    if (stereoSwap == 2) { duckFrom = 0.0f; stereoSwap = 0; }
+    else if (stereoWant != stereo)
+    {
+        if ((stereoWant >= kStereoMidSide) == (stereo >= kStereoMidSide))
+        {
+            stereo = stereoWant;
+            align.SetLock(stereo != kStereoLinked);
+        }
+        else { duckTo = 0.0f; stereoSwap = 1; }
+    }
+    const bool  ms       = stereo >= kStereoMidSide;
+    const float sideFrom = side;
+    side = (stereo == kStereoMono) ? 0.0f : 1.0f;
+
     /* Feedback: last block's wet output → sinc → SVF bandpass (normalised to a unity peak) → the comb, scaled
      * (kFbKnobGain) and summed into the recorder input. Hard ±1 clamp on the
      * injection. */
@@ -204,7 +230,8 @@ void AudioEngine::ProcessBlock(const float* in_l, const float* in_r,
         const float dFb = (fbAmt - fbFrom) / (float)m;
 #ifdef CAPICOLA_FB_DIFFUSER
         fbComb[0].SetKeyframes(sparse_l.KeyframeSpacing(), sparse_l.GrainLength());   // (last block's: L)
-        fbComb[1].SetKeyframes(sparse_r.KeyframeSpacing(), sparse_r.GrainLength());
+        if (ms) fbComb[1].SetKeyframes(sparse_l.KeyframeSpacing(), sparse_l.GrainLength());   // (R's recorder is on the side)
+        else    fbComb[1].SetKeyframes(sparse_r.KeyframeSpacing(), sparse_r.GrainLength());
         fbComb[0].Block((int)m);
         fbComb[1].Block((int)m);
 #endif
@@ -237,6 +264,18 @@ void AudioEngine::ProcessBlock(const float* in_l, const float* in_r,
         src_r = fin_r;
     }
 
+    if (ms)   // (the recorders on mid and side; the feedback above and everything after the decode stay L and R)
+    {
+        for (std::size_t i = 0; i < m; i++)
+        {
+            const float a = src_l[i], b = src_r[i];
+            fin_l[i] = 0.5f * (a + b);
+            fin_r[i] = 0.5f * (a - b);
+        }
+        src_l = fin_l;
+        src_r = fin_r;
+    }
+
     PROF_STAMP(t1);
     sparse_l.ProcessBlock(src_l, out_l, m);
     sparse_r.ProcessBlock(src_r, out_r, m);
@@ -247,6 +286,37 @@ void AudioEngine::ProcessBlock(const float* in_l, const float* in_r,
         if (!std::isfinite(out_r[i])) { out_r[i] = 0.0f; prof.nanOut++; }
     }
 #endif
+
+    /* Mid and side back to L and R (the side at its share: 0 in mono), and a mode change's fade. */
+    if (ms || duckFrom != 1.0f || duckTo != 1.0f)
+    {
+        const float dSide = (side - sideFrom) / (float)m, dDuck = (duckTo - duckFrom) / (float)m;
+        for (std::size_t i = 0; i < m; i++)
+        {
+            float l = out_l[i], r = out_r[i];
+            if (ms)
+            {
+                const float s = r * (sideFrom + dSide * (float)(i + 1));
+                r = l - s;
+                l = l + s;
+            }
+            const float k = duckFrom + dDuck * (float)(i + 1);
+            out_l[i] = l * k;
+            out_r[i] = r * k;
+        }
+    }
+    if (stereoSwap == 1)   // (faded out: the mode changes here, between two blocks)
+    {
+        stereo = stereoWant;
+        align.SetLock(stereo != kStereoLinked);
+        side = (stereo == kStereoMono) ? 0.0f : 1.0f;
+        if (sparse_l.GetState() == State::LIVE_EFFECT && sparse_r.GetState() == State::LIVE_EFFECT)
+        {
+            sparse_l.SubmitRequest(Request::SLICE);
+            sparse_r.SubmitRequest(Request::SLICE);
+        }
+        stereoSwap = 2;
+    }
 
     /* Stereo alignment (lib/StereoAlign.h): the coincidence window, the drift
      * guardrail, and drift that outlasts its patience. */
@@ -418,6 +488,9 @@ void AudioEngine::GlideControls(std::size_t m, float& fbFrom, float& mixFrom)
     glide(fbAmt, fbAmtT, false);
     mixFrom = mix;
     glide(mix, mixT, false);
+    const float f0 = fbFc;
+    glide(fbFc, fbFcT, false);
+    if (fbFc != f0) { fbSvfL.SetControls(fbFc, 0.01f); fbSvfR.SetControls(fbFc, 0.01f); }
 }
 
 void AudioEngine::SetGrainSize(float keyframes)
@@ -437,10 +510,10 @@ void AudioEngine::SetQuality(float epsilon)
 
 bool AudioEngine::PcmOn() const { return sparse_l.PcmOn(); }
 
-void AudioEngine::SetPcm(bool on)
+void AudioEngine::SetPcm(float share)
 {
-    sparse_l.SetPcm(on);
-    sparse_r.SetPcm(on);
+    sparse_l.SetPcm(share);
+    sparse_r.SetPcm(share);
 }
 
 void AudioEngine::SetFeedback(float amt)
@@ -460,12 +533,37 @@ void AudioEngine::SetCombSize(float amt01)
 #endif
 }
 
+void AudioEngine::SetCombSpread(float spread01)
+{
+#ifdef CAPICOLA_FB_DIFFUSER
+    PROF_SET(spread, spread01);
+    fbComb[0].SetSpread(spread01);
+    fbComb[1].SetSpread(spread01);
+#else
+    (void)spread01;
+#endif
+}
+
+void AudioEngine::SetCombMod(float dist, float time, float spread)
+{
+#ifdef CAPICOLA_FB_DIFFUSER
+    fbComb[0].SetMod(dist, time, spread);
+    fbComb[1].SetMod(dist, time, spread);
+#else
+    (void)dist; (void)time; (void)spread;
+#endif
+}
+
+void AudioEngine::SetStereoMode(int mode)
+{
+    stereoT = mode < 0 ? 0 : mode >= kStereoModes ? kStereoModes - 1 : mode;   // (ProcessBlock takes it there)
+}
+
 void AudioEngine::SetFeedbackCutoff(float fc)
 {
-    /* P6·shift — open the feedback filter wide for more transient bite; Q stays
-     * at the gentle 0.01 (see Init), only fc moves. */
-    fbSvfL.SetControls(fc, 0.01f);
-    fbSvfR.SetControls(fc, 0.01f);
+    /* The feedback bandpass's centre; Q stays at the gentle 0.01 (see Init), only fc moves. It glides there
+     * (GlideControls), so the Feedback page's modulation can move it. */
+    fbFcT = fc;
 }
 
 void AudioEngine::SetMix(float wet01)

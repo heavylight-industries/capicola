@@ -314,6 +314,10 @@ SECTIONS
 		PROVIDE(__reserved_for_stack_end__ = .);
 	} > DTCMRAM
 
+	/* Capicola: the stack is whatever the DTCM has left above .bss, and nothing guards its end. Fail the
+	 * link when that gets small, instead of the stack running into the variables below it. */
+	ASSERT(_estack - _edtcmram_bss >= 12K, "Capicola: less than 12 KB of stack left in the DTCM")
+
     DISCARD :
     {
         libc.a ( * )

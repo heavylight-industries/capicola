@@ -166,7 +166,7 @@ int main(int argc, char** argv)
         svf[c].SetControls(0.02f, 0.01f);
         diff[c].Init();
         diff[c].SetSize(diffusion);
-        (void)spread;   // (one knob: Size spreads the taps too)
+        diff[c].SetSpread(spread);
     }
 
     std::vector<float> outL(total), outR(total);

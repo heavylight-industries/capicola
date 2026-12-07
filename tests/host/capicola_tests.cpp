@@ -261,15 +261,15 @@ static void test_pcm()
     rng_reset(9);
     for (size_t i = 0; i < in.size(); i++)
         in[i] = 0.3f * std::sin(0.031f * (float)i) + 0.2f * std::sin(0.0071f * (float)i) + 0.05f * frand2();
-    double errKf = 0.0, errPcm = 0.0;
-    for (int pass = 0; pass < 2; pass++) {
+    double errKf = 0.0, errPcm = 0.0, errMix = 0.0;
+    for (int pass = 0; pass < 3; pass++) {   // the keyframes, the PCM, half of each
         kr.Init(ring, &sh, &pcm);
         kr.SetDistortCharacter(0.5f);   // (bypass)
         kr.SetThreshold(0.001f);
         kr.SetGrainFade(960.0f);
         kr.SetTransientThreshold(1.0e9f);   // (no hits: the heads just ride behind now)
         kr.SubmitRequest(Request::LIVE_EFFECT);
-        kr.SetPcm(pass == 1);
+        kr.SetPcm(pass == 1 ? 1.0f : pass == 2 ? 0.5f : 0.0f);
         for (size_t b = 0; b + 64 <= in.size(); b += 64) kr.ProcessBlock(&in[b], &out[b], 64);
         // The best lag in the last half second, to 0.01 sample (the head rides about a fade behind the live edge, at
         // a fraction: grains seat on keyframe times), against the input read through the same Catmull-Rom.
@@ -287,11 +287,12 @@ static void test_pcm()
             for (size_t i = in.size() - 24000; i < in.size(); i += 4) { const double d = out[i] - at((double)i - lag); e += d * d; }
             if (e < best) best = e;
         }
-        (pass ? errPcm : errKf) = std::sqrt(best / 6000.0);
+        (pass == 1 ? errPcm : pass == 2 ? errMix : errKf) = std::sqrt(best / 6000.0);
     }
     std::printf("   rms error vs the input: keyframes %.2e, PCM %.2e\n", errKf, errPcm);
     CHECK(errPcm < 5e-4);   // (int16, and the lag found to 0.01 sample)
     CHECK(errPcm < 0.05 * errKf);
+    CHECK(errMix < 0.75 * errKf);   // (half of each, in step: about half the keyframes' error)
 }
 
 /* ── AdaptiveComb ───────────────────────────────────────────────────── */
@@ -315,9 +316,12 @@ static void test_adaptive_comb()
     // On, across Size and Spread with the keyframes moving: finite, never past the taps' sum at their scale
     // (1/8 .. 1/sqrt(8) of eight taps: the input's peak .. sqrt(8) of it), no louder than the input on noise, and
     // the taps inside the line.
-    for (float size : {0.01f, 0.03f, 0.3f, 0.6f, 1.0f}) {
+    for (float size : {0.01f, 0.03f, 0.3f, 0.6f, 1.0f})
+    for (float mod : {0.0f, 1.0f, -1.0f}) {   // (the modulation at both ends, all three kinds at once)
         c.Init();
         c.SetSize(size);
+        c.SetSpread(std::fabs(mod));
+        c.SetMod(mod, mod, mod);
         bool ok = true;
         double pin = 0.0, pout = 0.0;
         for (int i = 0; i < 48000 * 3; i++) {

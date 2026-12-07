@@ -30,6 +30,10 @@ public:
 
     void Init() { armL = armR = 0; driftFor = 0; follows = 0; }
 
+    // Locked: a hit on either channel cuts both, whatever the other's envelope
+    // is doing (the coincidence window is skipped).
+    void SetLock(bool on) { lock = on; }
+
     uint32_t Follows() const { return follows; }   // monotonic: realignments made
 
     void Process(KeyframeRecorder<bufsz>& l, KeyframeRecorder<bufsz>& r, int blk) {
@@ -46,7 +50,7 @@ public:
             KeyframeRecorder<bufsz>& loud  = fired_l ? l : r;
             int& arm = fired_l ? armR : armL;
             arm = 0;
-            if (drift > kMaxDriftSamples) { quiet.Follow(loud, true); follows++; }
+            if (lock || drift > kMaxDriftSamples) { quiet.Follow(loud, true); follows++; }
             else if (quiet.SinceFire() > kCoincideSamples) arm = kCoincideSamples;
         }
         if (fired_l) armL = 0;   // (a channel that fires on its own needs no follow)
@@ -74,6 +78,7 @@ private:
     int      armL, armR;   // samples left in which that channel may still follow
     int      driftFor;     // how long the grids have stayed further apart than kDriftLong
     uint32_t follows;
+    bool     lock = false;
 };
 
 } // namespace capicola

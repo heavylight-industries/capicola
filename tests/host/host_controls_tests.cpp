@@ -117,12 +117,12 @@ static void TestSecondary()
     alchemy::UpdateCatch(states[0], 0.9f);
     CHECK(states[0].caught);
 
-    // The band uses feedback P2's position, never the hidden Engine P6 pot.
+    // The band uses Feedback P5's position, never the hidden Engine P6 pot.
     CHECK(SetSecondary(states, band, 5 * sizeof(float), Bytes(value), sizeof(value), phys));
     CHECK(states[5].stored == value);
     CHECK(band.stored == value);
     CHECK(!band.caught);
-    alchemy::UpdateCatch(band, phys[1]);
+    alchemy::UpdateCatch(band, phys[capicola::kFbTonePot]);
     CHECK(band.stored == value);
     alchemy::UpdateCatch(band, 0.9f);
     CHECK(band.caught);
@@ -135,18 +135,46 @@ static void TestSecondary()
     CHECK(states[0].stored == 0.9f);
 }
 
-static void TestDiffusion()
+static void TestWheel()
 {
-    // A knob of the page lands in its own state; P2 lands in Secondary P6, the control it is.
+    // A wheel's byte: taken if it names a zone, and the wheel then waits for the knob.
+    uint8_t mode = 0;
+    bool    caught = true;
+    const uint8_t locked = 1, bad = 4;
+    CHECK(SetWheel(mode, caught, 4, &locked, 1));
+    CHECK(mode == 1 && !caught);
+    CHECK(!SetWheel(mode, caught, 4, &bad, 1));
+    CHECK(!SetWheel(mode, caught, 4, &locked, 2));
+    CHECK(mode == 1);
+}
+
+static void TestModPage()
+{
+    // A knob of the page lands in its own state; the Feedback page's P5 lands in Secondary P6, the control it is;
+    // the byte after the five norms is the page's source.
     alchemy::PotState page[NUM_POTS] = {}, secondary[NUM_POTS] = {};
+    const bool  enabled[NUM_POTS] = {true, true, true, false, true, false};
     const float phys[NUM_POTS] = {};
     const float value = 0.7f;
+    const unsigned tone = capicola::kFbTonePot;
+    uint8_t source = 0;
+    bool    caught = true;
     secondary[5].stored = 0.2f;
-    CHECK(SetDiffusion(page, secondary, 5, 3 * sizeof(float), Bytes(value), sizeof(value), phys));
-    CHECK(page[3].stored == 0.7f && secondary[5].stored == 0.2f);
-    CHECK(SetDiffusion(page, secondary, 5, 1 * sizeof(float), Bytes(value), sizeof(value), phys));
-    CHECK(page[1].stored == 0.7f && secondary[5].stored == 0.7f);
-    CHECK(!SetDiffusion(page, secondary, 5, 5 * sizeof(float), Bytes(value), sizeof(value), phys));
+    auto set = [&](uint16_t offset, const uint8_t* data, uint16_t size) {
+        return SetModPage(page, enabled, source, caught, 12, secondary, tone, offset, data, size, phys);
+    };
+    CHECK(set(1 * sizeof(float), Bytes(value), sizeof(value)));
+    CHECK(page[1].stored == 0.7f && secondary[5].stored == 0.2f);
+    CHECK(set(tone * sizeof(float), Bytes(value), sizeof(value)));
+    CHECK(page[tone].stored == 0.7f && secondary[5].stored == 0.7f);
+    CHECK(!set(3 * sizeof(float), Bytes(value), sizeof(value)));   // (an unwired knob)
+
+    const uint8_t src = 5, bad = 12;
+    CHECK(set(5 * sizeof(float), &src, 1));
+    CHECK(source == 5 && !caught);
+    CHECK(!set(5 * sizeof(float), &bad, 1));
+    CHECK(!set(5 * sizeof(float), Bytes(value), sizeof(value)));
+    CHECK(source == 5);
 }
 
 static void TestOptions()
@@ -199,35 +227,35 @@ static void TestPresetPickup()
     const bool enabled[NUM_POTS] = {true, true, true, true, true, false};
     const float phys[NUM_POTS] = {0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f};
     feedback[0].stored = 0.7f; // Unsaved comb size must survive a load.
-    feedback[1].stored = 0.2f;
+    feedback[capicola::kFbTonePot].stored = 0.2f;
     secondary[5].stored = 0.8f; // A newly loaded Feedback Tone.
     capicola::RearmSettings(secondary, enabled, feedback, enabled, phys, false, true);
-    CHECK(feedback[1].stored == 0.8f);
-    CHECK(!feedback[1].caught);
+    CHECK(feedback[capicola::kFbTonePot].stored == 0.8f);
+    CHECK(!feedback[capicola::kFbTonePot].caught);
     CHECK(secondary[5].stored == 0.8f);
     CHECK(feedback[0].stored == 0.7f);
     // The next frame's actual pickup algorithm must hold the loaded value.
     for (uint8_t p = 0; p < NUM_POTS; ++p)
         if (enabled[p]) alchemy::UpdateCatch(feedback[p], phys[p]);
-    CHECK(feedback[1].stored == secondary[5].stored);
+    CHECK(feedback[capicola::kFbTonePot].stored == secondary[5].stored);
     CHECK(feedback[0].stored == 0.7f);
-    alchemy::UpdateCatch(feedback[1], 0.9f);
-    CHECK(feedback[1].caught);
+    alchemy::UpdateCatch(feedback[capicola::kFbTonePot], 0.9f);
+    CHECK(feedback[capicola::kFbTonePot].caught);
 
     // Proximity pickup can snap to the pot; both views must agree afterward.
-    secondary[5].stored = 0.202f;
+    secondary[5].stored = 0.502f;
     capicola::RearmSettings(secondary, enabled, feedback, enabled, phys, false, true);
-    CHECK(feedback[1].caught);
-    CHECK(secondary[5].stored == feedback[1].stored);
+    CHECK(feedback[capicola::kFbTonePot].caught);
+    CHECK(secondary[5].stored == feedback[capicola::kFbTonePot].stored);
 
     // Loading with Engine settings open only rearms that page's controls.
-    feedback[1].caught = false;
+    feedback[capicola::kFbTonePot].caught = false;
     secondary[0].stored = 0.9f;
     secondary[5].stored = 0.6f;
     capicola::RearmSettings(secondary, enabled, feedback, enabled, phys, true, false);
-    CHECK(feedback[1].stored == 0.6f);
+    CHECK(feedback[capicola::kFbTonePot].stored == 0.6f);
     CHECK(!secondary[0].caught);
-    CHECK(!feedback[1].caught);
+    CHECK(!feedback[capicola::kFbTonePot].caught);
     alchemy::UpdateCatch(secondary[0], phys[0]);
     CHECK(secondary[0].stored == 0.9f);
 }
@@ -331,7 +359,8 @@ int main()
     TestPager();
     TestRouting();
     TestSecondary();
-    TestDiffusion();
+    TestWheel();
+    TestModPage();
     TestOptions();
     TestPresetPickup();
     TestSaveHistory();

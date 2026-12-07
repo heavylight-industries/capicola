@@ -74,13 +74,15 @@ inline constexpr const char* kPrimaryKnob[6] = {
     "representation sparser and, in turn, crunchier and more lo-fi.\n\nThe "
     "last 3 % of the turn is different: there the heads play the input's "
     "own audio instead of the keyframes, which still decide where and "
-    "when they splice. Crossing into it or out of it crossfades the two "
-    "once, over 20 ms. It reaches back 75 seconds; a freeze older than "
-    "that plays from the keyframes. Drive and Character don't touch it: "
-    "it is the input untouched. Only the knob itself goes in there; "
-    "modulation on Quality stops just short of it.\n\nFewer keyframes also "
-    "means a longer buffer and longer freeze times.\n\n- **Pip:** Mirrors "
-    "Env 1; red on input clip",
+    "when they splice. Across the rest of the top half of the knob, both "
+    "play, mixed: the keyframes stay at their finest setting and the "
+    "input's own audio fades in as the knob goes up. The bottom half of "
+    "the knob covers the whole range of keyframe settings. It reaches "
+    "back 75 seconds; a freeze older than that plays from the keyframes. "
+    "Drive and Character don't touch the input's own audio. Modulation on "
+    "Quality moves through the mix the same way the knob does.\n\nFewer "
+    "keyframes also means a longer buffer and longer freeze times.\n\n- "
+    "**Pip:** Mirrors Env 1; red on input clip",
     "The output is fed back into the input, through a saturator and a "
     "tunable state-variable bandpass on the way, and the adaptive comb if "
     "it is on. Past noon the loop holds itself up and builds; to tame it, "
@@ -125,36 +127,38 @@ inline constexpr const char* kRouteName[6] = {
 inline constexpr const char* kRouteHelp[6] = {
     "Modulation source for Pitch.\n\nPitch is bipolar, so the bipolar CV In "
     "can sweep it through noon in both directions.\n\n- **Zones:** TKEO · "
-    "Pulses · Contour · CV In, + the output follower's three, + each jack "
-    "set to Routing source",
+    "Pulses · Contour, + the output follower's three, + each jack set to "
+    "Routing source (CV In out of the box)",
     "Modulation source for Stretch.\n\nStretch is bipolar, so the bipolar "
     "CV In can sweep it through freeze in both directions.\n\n- **Zones:** "
-    "TKEO · Pulses · Contour · CV In, + the output follower's three, + "
-    "each jack set to Routing source",
+    "TKEO · Pulses · Contour, + the output follower's three, + each jack "
+    "set to Routing source (CV In out of the box)",
     "Modulation source for Threshold.\n\n- **Zones:** TKEO · Pulses · "
-    "Contour · CV In, + the output follower's three, + each jack set to "
-    "Routing source",
+    "Contour, + the output follower's three, + each jack set to Routing "
+    "source (CV In out of the box)",
     "Modulation source for Grain Size.\n\n- **Zones:** TKEO · Pulses · "
-    "Contour · CV In, + the output follower's three, + each jack set to "
-    "Routing source",
-    "Modulation source for Quality.\n\n- **Zones:** TKEO · Pulses · Contour "
-    "· CV In, + the output follower's three, + each jack set to Routing "
-    "source",
+    "Contour, + the output follower's three, + each jack set to Routing "
+    "source (CV In out of the box)",
+    "Modulation source for Quality.\n\n- **Zones:** TKEO · Pulses · "
+    "Contour, + the output follower's three, + each jack set to Routing "
+    "source (CV In out of the box)",
     "Modulation source for Feedback.\n\nThe output follower acts as a "
     "governor here: the louder the output gets, the further the loop gain "
-    "can go before it runs.\n\n- **Zones:** TKEO · Pulses · Contour · CV "
-    "In, + the output follower's three, + each jack set to Routing source",
+    "can go before it runs.\n\n- **Zones:** TKEO · Pulses · Contour, + the "
+    "output follower's three, + each jack set to Routing source (CV In "
+    "out of the box)",
 };
 
-inline constexpr const char* kSecName[5] = {
+inline constexpr const char* kSecName[6] = {
     "Smoothing",
     "Fade",
     "Drive",
     "Character",
     "Mix",
+    "Stereo Mode",
 };
 
-inline constexpr const char* kSecHelp[5] = {
+inline constexpr const char* kSecHelp[6] = {
     "Cutoff of the low-pass both envelope followers run through, applied "
     "before detection. Low settings give slow, smooth envelopes for "
     "modulation; high settings follow every transient.\n\nMore smoothing "
@@ -180,44 +184,94 @@ inline constexpr const char* kSecHelp[5] = {
     "level-matched, so moving between them changes the colour, not the "
     "volume.",
     "Dry/wet blend at the outputs. Full wet is classic Capicola.",
+    "Sets how the left and right channels are sliced and processed. The "
+    "knob has four equal zones.\n\n- **Linked:** each channel detects its "
+    "own transients. A transient on both channels slices both at the same "
+    "time. A transient on one channel slices only that channel.\n- "
+    "**Locked:** a transient on either channel slices both channels.\n- "
+    "**Mid/Side:** the input is converted to mid and side, each is "
+    "processed on its own, and the result is converted back to left and "
+    "right. Slices are locked.\n- **Mono:** the left and right inputs are "
+    "summed, and the same signal is sent to both outputs.\n\nMoving between "
+    "Locked and Mid/Side triggers a slice.",
 };
 
-inline constexpr const char* kDifName[5] = {
+inline constexpr const char* kDifName[6] = {
     "Comb Size",
+    "Comb Mod Target",
+    "Comb Spread",
+    "Comb Mod Depth",
     "Feedback Tone",
-    "Pulse Width",
-    "Mod Fold",
-    "Mod Delay",
+    "Comb Mod Source",
 };
 
-inline constexpr const char* kDifHelp[5] = {
+inline constexpr const char* kDifHelp[6] = {
     "Fully down, the comb is off and the feedback is exactly as it is "
     "without one. Just above, the comb comes in with L at one period of "
     "the material (a pitched comb that follows its tone); turning it up "
     "stretches L towards the grain's length, set by Grain Size (repeats "
     "at the grain's rate). L follows the material as it changes, gliding "
     "rather than jumping. A length past about 170 ms is halved until it "
-    "fits, keeping its rhythm. As L grows, the comb's eight taps spread "
-    "out from L to irregular shares of it (golden-ratio steps, so they "
-    "never line up into a shorter comb): a clean ring turns into a cloud "
-    "of repeats. It only acts while Feedback is up.",
+    "fits, keeping its rhythm. Comb Spread sets where the comb's eight "
+    "taps are inside L. It only acts while Feedback is up.",
+    "Picks which of the three left knobs the page's modulation moves. The "
+    "knob has four equal zones. From fully down they are Comb Size, Comb "
+    "Spread, Feedback Tone, then all three at once, which is the white "
+    "zone. Between the middle of one zone and the middle of the next, the "
+    "knob crossfades between the two. The ring of a knob that is being "
+    "moved shows it moving. On Comb Size the modulation moves the comb's "
+    "length by up to an octave either way. It does nothing while Comb Mod "
+    "Depth is at noon.",
+    "Sets where the comb's eight taps are. Fully down, all eight are at "
+    "L, which gives one clean comb. Turning it up moves them to irregular "
+    "shares of L (golden-ratio steps, so they never line up into a "
+    "shorter comb), which turns the clean ring into a cloud of repeats. "
+    "It only acts while Comb Size and Feedback are up.",
+    "How much the source picked on Comb Mod Source moves the knob picked "
+    "on Comb Mod Target. Noon is off. Turning it right adds the source "
+    "and turning it left subtracts it.",
     "Centre of the bandpass inside the feedback loop. It sets the "
     "tonality of whatever the loop regenerates.",
+    "Picks the source of this page's modulation. It is the same wheel of "
+    "sources as on the Routing page, with the same colored segments.",
+};
+
+inline constexpr const char* kMdName[6] = {
+    "Pulse Width",
+    "Mod Target",
+    "Mod Fold",
+    "Target Mod Depth",
+    "Mod Delay",
+    "Target Mod Source",
+};
+
+inline constexpr const char* kMdHelp[6] = {
     "The width of the pulses on the pulse outputs: a Gaussian on every "
     "hit, as tall as the hit is strong. Each input pulse peaks on its hit "
     "as you hear it and starts from nothing when the hit is detected, a "
     "Fade earlier, so its rise is short and its fall is this wide: widen "
     "it to thicken the decays. Output pulses start at their peak. Turning "
     "it reshapes the pulses in flight smoothly.",
+    "Picks which of the three left knobs the page's modulation moves. The "
+    "knob has four equal zones. From fully down they are Pulse Width, Mod "
+    "Fold, Mod Delay, then all three at once, which is the white zone. "
+    "Between the middle of one zone and the middle of the next, the knob "
+    "crossfades between the two. The ring of a knob that is being moved "
+    "shows it moving. It does nothing while Target Mod Depth is at noon.",
     "Folds each hit's strength through a sine before the contour and "
     "pulse outputs draw it. Turned up, loud hits fold back down and past "
     "zero while quieter ones rise, so the accents of both reorder "
     "together; a negative strength makes the contour go below zero and "
     "its pulse dip. It works on each hit's strength, never on the signal, "
     "so it adds no aliasing.",
+    "How much the source picked on Target Mod Source moves the setting "
+    "picked on Mod Target. Noon is off. Turning it right adds the source "
+    "and turning it left subtracts it.",
     "Moves the contour and pulse outputs later than the hits that make "
     "them, for off-beat and swung modulation. A delayed pulse also knows "
     "its hit sooner, so it has room to rise as slowly as it falls.",
+    "Picks the source of this page's modulation. It is the same wheel of "
+    "sources as on the Routing page, with the same colored segments.",
 };
 
 /* Manual sections: the overviews with no entity to hang on, and the
@@ -225,30 +279,30 @@ inline constexpr const char* kDifHelp[5] = {
 inline constexpr const char* kRoutingOverview =
     "Each potentiometer is divided into equal colored segments that set "
     "which source that control's modulation comes from. Out of the box "
-    "there are four, in this order around the knob:\n\n- Orange · TKEO, the "
-    "input envelope follower\n- Magenta · the input's pulses\n- Lime · the "
+    "there are four, in this order around the knob:\n\n- Red · TKEO, the "
+    "input envelope follower\n- Orange · the input's pulses\n- Lime · the "
     "input's contour\n- White · external CV input\n\nThe options add more "
-    "segments after those, in this order, and the four squeeze up to make "
-    "room:\n\n- Blue · the output follower's TKEO (with the output follower "
-    "on)\n- Cyan · the output's pulses (with the output follower on)\n- "
-    "Lavender · the output's contour (with the output follower on)\n- "
-    "Purple · CV 2, the Trig 1 jack as a routing source\n- Green · CV 3, "
-    "the Env 1 jack as a routing source\n- Teal · the Trig In jack as a "
-    "routing source\n- Yellow · the Trig 2 jack as a routing source\n- Ice "
-    "· the Env 2 jack as a routing source\n\nThe selected segment glows "
-    "with its source's live level, so you can see whether anything is "
-    "arriving. The default is the input follower; how hard each source "
-    "pushes is set on the Depth page.\n\n**Play it live.** Switching a "
-    "knob's source crossfades from the old one over 50 ms. Hold B3 and "
-    "turn one knob to step all six along their wheels together.\n\nThe "
-    "white segment is there while CV In is a routing source, as it is out "
-    "of the box.\n\nEach of the six CV jacks has its own function (web "
-    "programmer, Options): a CV input straight to one Primary knob, where "
-    "5 V is the knob's full range; a slice trigger input; an output; or a "
-    "**Routing source**, which gives the jack its own segment on every "
-    "routing knob. **Output Follower Mods** adds the output follower's "
-    "envelope, pulses and contour to the routing knobs. Saved with each "
-    "preset.";
+    "segments, and the others squeeze up to make room. With the output "
+    "follower on, its three come after the contour:\n\n- Blue · the output "
+    "follower's TKEO\n- Cyan · the output's pulses\n- Lavender · the "
+    "output's contour\n\nEach jack set to Routing source comes after those, "
+    "in the order of the jacks on the panel, top row then bottom row:\n\n- "
+    "Teal · the Trig In jack\n- Purple · CV 2, the Trig 1 jack\n- Yellow · "
+    "the Trig 2 jack\n- White · the CV In jack, the external CV input "
+    "above\n- Green · CV 3, the Env 1 jack\n- Ice · the Env 2 jack\n\nThe "
+    "selected segment glows with its source's live level, so you can see "
+    "whether anything is arriving. The default is the input follower; how "
+    "hard each source pushes is set on the Depth page.\n\n**Play it live.** "
+    "Switching a knob's source crossfades from the old one over 50 ms. "
+    "Hold B3 and turn one knob to step all six along their wheels "
+    "together.\n\nThe white segment is there while CV In is a routing "
+    "source, as it is out of the box.\n\nEach of the six CV jacks has its "
+    "own function (web programmer, Options): a CV input straight to one "
+    "Primary knob, where 5 V is the knob's full range; a slice trigger "
+    "input; an output; or a **Routing source**, which gives the jack its "
+    "own segment on every routing knob. **Output Follower Mods** adds the "
+    "output follower's envelope, pulses and contour to the routing knobs. "
+    "Saved with each preset.";
 
 inline constexpr const char* kSecondaryOverview =
     "Deeper engine parameters: the envelope followers, overall latency "
@@ -257,30 +311,30 @@ inline constexpr const char* kSecondaryOverview =
 inline constexpr const char* kRoutingPageHelpJson =
     "[\"Each potentiometer is divided into equal colored segments that set "
     "which source that control's modulation comes from. Out of the box "
-    "there are four, in this order around the knob:\\n\\n- Orange · TKEO, "
-    "the input envelope follower\\n- Magenta · the input's pulses\\n- Lime "
-    "· the input's contour\\n- White · external CV input\\n\\nThe options "
-    "add more segments after those, in this order, and the four squeeze "
-    "up to make room:\\n\\n- Blue · the output follower's TKEO (with the "
-    "output follower on)\\n- Cyan · the output's pulses (with the output "
-    "follower on)\\n- Lavender · the output's contour (with the output "
-    "follower on)\\n- Purple · CV 2, the Trig 1 jack as a routing "
-    "source\\n- Green · CV 3, the Env 1 jack as a routing source\\n- Teal · "
-    "the Trig In jack as a routing source\\n- Yellow · the Trig 2 jack as "
-    "a routing source\\n- Ice · the Env 2 jack as a routing source\\n\\nThe "
-    "selected segment glows with its source's live level, so you can see "
-    "whether anything is arriving. The default is the input follower; how "
-    "hard each source pushes is set on the Depth page.\\n\\n**Play it "
-    "live.** Switching a knob's source crossfades from the old one over "
-    "50 ms. Hold B3 and turn one knob to step all six along their wheels "
-    "together.\\n\\nThe white segment is there while CV In is a routing "
-    "source, as it is out of the box.\\n\\nEach of the six CV jacks has its "
-    "own function (web programmer, Options): a CV input straight to one "
-    "Primary knob, where 5 V is the knob's full range; a slice trigger "
-    "input; an output; or a **Routing source**, which gives the jack its "
-    "own segment on every routing knob. **Output Follower Mods** adds the "
-    "output follower's envelope, pulses and contour to the routing knobs. "
-    "Saved with each preset.\"]";
+    "there are four, in this order around the knob:\\n\\n- Red · TKEO, the "
+    "input envelope follower\\n- Orange · the input's pulses\\n- Lime · the "
+    "input's contour\\n- White · external CV input\\n\\nThe options add more "
+    "segments, and the others squeeze up to make room. With the output "
+    "follower on, its three come after the contour:\\n\\n- Blue · the "
+    "output follower's TKEO\\n- Cyan · the output's pulses\\n- Lavender · "
+    "the output's contour\\n\\nEach jack set to Routing source comes after "
+    "those, in the order of the jacks on the panel, top row then bottom "
+    "row:\\n\\n- Teal · the Trig In jack\\n- Purple · CV 2, the Trig 1 "
+    "jack\\n- Yellow · the Trig 2 jack\\n- White · the CV In jack, the "
+    "external CV input above\\n- Green · CV 3, the Env 1 jack\\n- Ice · the "
+    "Env 2 jack\\n\\nThe selected segment glows with its source's live "
+    "level, so you can see whether anything is arriving. The default is "
+    "the input follower; how hard each source pushes is set on the Depth "
+    "page.\\n\\n**Play it live.** Switching a knob's source crossfades from "
+    "the old one over 50 ms. Hold B3 and turn one knob to step all six "
+    "along their wheels together.\\n\\nThe white segment is there while CV "
+    "In is a routing source, as it is out of the box.\\n\\nEach of the six "
+    "CV jacks has its own function (web programmer, Options): a CV input "
+    "straight to one Primary knob, where 5 V is the knob's full range; a "
+    "slice trigger input; an output; or a **Routing source**, which gives "
+    "the jack its own segment on every routing knob. **Output Follower "
+    "Mods** adds the output follower's envelope, pulses and contour to "
+    "the routing knobs. Saved with each preset.\"]";
 
 inline constexpr const char* kSecondaryPageHelpJson =
     "[\"Deeper engine parameters: the envelope followers, overall latency "
@@ -290,9 +344,16 @@ inline constexpr const char* kDiffusionPageHelpJson =
     "[\"An adaptive comb inside the feedback loop, after its bandpass: the "
     "feedback comes back from taps a length L behind it, so it repeats "
     "every L. L comes from the sound itself, from the keyframes: from one "
-    "period of what is playing up to the grain's length. P3 sets the "
-    "width of the pulse outputs, P4 folds the hits behind the contour and "
-    "pulse outputs, P5 delays them. P6 is unused.\"]";
+    "period of what is playing up to the grain's length. P1 sets that "
+    "length and P3 spreads the comb's taps inside it. P5 tunes the "
+    "bandpass.\\n\\nP2, P4 and P6 modulate the three left knobs. P2 picks "
+    "which one, or all three, P6 picks the source and P4 sets how much.\"]";
+
+inline constexpr const char* kModPageHelpJson =
+    "[\"Settings for the contour and pulse outputs. P1 sets the width of "
+    "the pulses, P3 folds the hits behind both outputs, and P5 delays "
+    "them.\\n\\nP2, P4 and P6 modulate those three settings. P2 picks which "
+    "one, or all three, P6 picks the source and P4 sets how much.\"]";
 
 inline constexpr const char* kGesturesOverview =
     "A small set of button moves for saving, loading, flipping direction "
@@ -308,8 +369,11 @@ inline constexpr const char* kPotCatch =
     "Every page stores its own value for each knob. After a page switch "
     "or a load, a knob is **decoupled** until the pot sweeps through the "
     "stored value. The ring dims and shows a pip there. Once the pot "
-    "passes the pip, it catches and tracks. Nothing ever jumps.\n\nOn the "
-    "Routing page catch is per zone: entering the stored zone is enough.";
+    "passes the pip, it catches and tracks. Nothing ever jumps.\n\nA knob "
+    "that is being modulated also shows a pip. Its ring shows the "
+    "modulated value, and the pip stays at the knob's own value for as "
+    "long as the modulation is on.\n\nOn the Routing page catch is per "
+    "zone: entering the stored zone is enough.";
 
 inline constexpr const char* kSlicing =
     "A slice snaps the read heads to the current moment with one "
@@ -348,7 +412,7 @@ inline constexpr const char* kButton[3] = {
     "press returns to whichever you left.",
     "Tap to slice; it fires on release, and never as part of a chord. "
     "Hold it to flip Pitch or Stretch.",
-    "Steps through the Engine settings, Feedback & Mod and Routing pages, "
+    "Steps through the Engine settings, Feedback, Mod and Routing pages, "
     "Engine settings first. Hold it on Routing or Depth to move all six "
     "knobs at once; on the other pages, hold it for SHIFT, to snap knobs "
     "to their targets.",
@@ -357,11 +421,12 @@ inline constexpr const char* kButton[3] = {
 inline constexpr const char* kButtonTap[3] = {
     "Primary ↔ Depth, on release",
     "Slice both channels, on release",
-    "Engine → Feedback & Mod → Routing, on release (Engine first)",
+    "Engine → Routing → Feedback → Mod, on release (Engine first)",
 };
 
 inline constexpr const char* kJack[10] = {
-    "Left input. The two channels are detected and sliced independently.",
+    "Left input. How the two channels are detected and sliced is set by "
+    "Stereo Mode.",
     "External slice trigger. Every rising edge is taken, even with "
     "auto-slicing muted at the top of P3. Shares B2's dark flash.\n\nLike "
     "the other CV jacks, it can be given a different function in the web "
@@ -383,12 +448,12 @@ inline constexpr const char* kJack[10] = {
     "at each hit it glides, smoothly, to that hit's strength, taking as "
     "long as the gap since the hit before, and holds until the next, so "
     "it never dips between hits. The pulses are a Gaussian on every hit, "
-    "as tall as the hit is strong, their width on the Feedback & Mod "
-    "page. By default Trig 2 carries the input contour and Env 2 the "
-    "input pulses. The 6pm pips always show the slices, the contour, TKEO "
-    "and the pulses, whatever the jacks carry.\n\nOutput transients are a "
-    "pulse on each transient the output follower keeps, with the same 23 "
-    "ms hold-off. They never slice anything.\n\nLike the other CV jacks, it "
+    "as tall as the hit is strong, their width on the Mod page. By "
+    "default Trig 2 carries the input contour and Env 2 the input pulses. "
+    "The 6pm pips always show the slices, the contour, TKEO and the "
+    "pulses, whatever the jacks carry.\n\nOutput transients are a pulse on "
+    "each transient the output follower keeps, with the same 23 ms "
+    "hold-off. They never slice anything.\n\nLike the other CV jacks, it "
     "can be given a different function in the web programmer's "
     "Options.\n\n- **Default:** Input contour\n- **Pip:** P4 shows the input "
     "contour",
@@ -412,13 +477,13 @@ inline constexpr const char* kJack[10] = {
     "at each hit it glides, smoothly, to that hit's strength, taking as "
     "long as the gap since the hit before, and holds until the next, so "
     "it never dips between hits. The pulses are a Gaussian on every hit, "
-    "as tall as the hit is strong, their width on the Feedback & Mod "
-    "page. By default Trig 2 carries the input contour and Env 2 the "
-    "input pulses. The 6pm pips always show the slices, the contour, TKEO "
-    "and the pulses, whatever the jacks carry.\n\nThe output envelope is "
-    "taken from the post-mix sum.\n\nLike the other CV jacks, it can be "
-    "given a different function in the web programmer's Options.\n\n- "
-    "**Default:** Input pulses\n- **Pip:** P6 shows the input pulses",
+    "as tall as the hit is strong, their width on the Mod page. By "
+    "default Trig 2 carries the input contour and Env 2 the input pulses. "
+    "The 6pm pips always show the slices, the contour, TKEO and the "
+    "pulses, whatever the jacks carry.\n\nThe output envelope is taken from "
+    "the post-mix sum.\n\nLike the other CV jacks, it can be given a "
+    "different function in the web programmer's Options.\n\n- **Default:** "
+    "Input pulses\n- **Pip:** P6 shows the input pulses",
     "Right output, after the dry/wet mix.",
 };
 
@@ -426,11 +491,11 @@ inline constexpr const char* kJack[10] = {
 inline constexpr const char* kGestureReset =
     "Every knob page returns to its factory defaults, whichever page "
     "you're on. Your save is untouched. B2+B3 restores saved controls.\n\n- "
-    "**Gesture:** Hold B1 + B3 for 0.5 s\n- **Affects:** All five knob "
+    "**Gesture:** Hold B1 + B3 for 0.5 s\n- **Affects:** All six knob "
     "pages\n- **Confirms:** Three white flashes";
 
 inline constexpr const char* kGestureSave =
-    "Saves Primary, Depth, Routing, Engine settings, Feedback & Mod and "
+    "Saves Primary, Depth, Routing, Engine settings, Feedback, Mod and "
     "Options as the boot state. Three white flashes confirm a successful "
     "save; if saving fails, there is no confirmation and the previous "
     "boot preset is kept.\n\n- **Gesture:** Hold B1 + B2 for 0.33 s\n- "
@@ -468,15 +533,15 @@ inline constexpr const char* kHistory =
     "name you give a save in the programmer is kept. Recall an older one "
     "from the web programmer: load it onto the module, then save from the "
     "panel to make it your latest. Presets include Primary, Depth, "
-    "Routing, Engine settings, Feedback & Mod and Options.";
+    "Routing, Engine settings, Feedback, Mod and Options.";
 
 inline constexpr const char* kSnapTarget =
     "**Shift Snap Target** (web programmer, Options) picks where a knob "
     "snaps: **Factory**, or **Save point**, its value in your latest save "
     "(slot 1), so each knob toggles between where you are and where you "
-    "saved. Save point falls back to factory while nothing is saved. Comb "
-    "Size, Pulse Width, Mod Fold and Mod Delay always snap to their "
-    "factory values.";
+    "saved. Save point falls back to factory while nothing is saved. The "
+    "settings on the Feedback and Mod pages always snap to their factory "
+    "values, apart from Feedback Tone.";
 
 inline constexpr const char* kOutFollower =
     "Adds the output follower's envelope, pulses and contour to the "
@@ -520,6 +585,15 @@ inline constexpr const char* kJackFieldId[6] = {
     "jack.j8.function",
 };
 
+inline constexpr const char* kJackOptionName[6] = {
+    "Trig In (CV1)",
+    "CV In (CV2)",
+    "Trig 1 (CV3)",
+    "Env 1 (CV4)",
+    "Trig 2 (CV5)",
+    "Env 2 (CV6)",
+};
+
 inline constexpr const char* kJackFunctionName[16] = {
     "Pitch",
     "Stretch",
@@ -527,16 +601,16 @@ inline constexpr const char* kJackFunctionName[16] = {
     "Grain Size",
     "Quality",
     "Feedback",
+    "Routing source",
     "Slice",
     "Input envelope out",
-    "Output envelope out",
     "Slice trigger out",
-    "Output transient out",
     "Input contour out",
-    "Output contour out",
     "Input pulses out",
+    "Output envelope out",
+    "Output transient out",
+    "Output contour out",
     "Output pulses out",
-    "Routing source",
 };
 
 inline constexpr const char* kJackFunctionHelp[16] = {
@@ -546,25 +620,25 @@ inline constexpr const char* kJackFunctionHelp[16] = {
     "Incoming voltage modulates grain size.",
     "Incoming voltage modulates quality.",
     "Incoming voltage modulates feedback.",
-    "An incoming trigger starts a new slice.",
-    "Sends the input envelope from this jack.",
-    "Sends the output envelope from this jack.",
-    "Sends a trigger whenever a slice starts.",
-    "Sends a trigger when the output detector finds a transient.",
-    "Sends the input contour from this jack.",
-    "Sends the output contour from this jack.",
-    "Sends the input pulses from this jack.",
-    "Sends the output pulses from this jack.",
     "Incoming voltage is a source on the routing knobs, with its own "
     "depth on each knob.",
+    "An incoming trigger starts a new slice.",
+    "Sends the input envelope from this jack.",
+    "Sends a trigger whenever a slice starts.",
+    "Sends the input contour from this jack.",
+    "Sends the input pulses from this jack.",
+    "Sends the output envelope from this jack.",
+    "Sends a trigger when the output detector finds a transient.",
+    "Sends the output contour from this jack.",
+    "Sends the output pulses from this jack.",
 };
 
 inline constexpr const char* kJackFunctionDispJson =
     "{\"kind\":\"enum\",\"labels\":[\"Pitch\",\"Stretch\",\"Threshold\",\"Grain "
-    "Size\",\"Quality\",\"Feedback\",\"Slice\",\"Input envelope out\",\"Output "
-    "envelope out\",\"Slice trigger out\",\"Output transient out\",\"Input "
-    "contour out\",\"Output contour out\",\"Input pulses out\",\"Output pulses "
-    "out\",\"Routing source\"]}";
+    "Size\",\"Quality\",\"Feedback\",\"Routing source\",\"Slice\",\"Input envelope "
+    "out\",\"Slice trigger out\",\"Input contour out\",\"Input pulses "
+    "out\",\"Output envelope out\",\"Output transient out\",\"Output contour "
+    "out\",\"Output pulses out\"]}";
 
 inline constexpr const char* kJackAssignmentsJson =
     "{\"version\":1,\"functions\":[{\"name\":\"Pitch\",\"group\":\"CV "
@@ -579,36 +653,36 @@ inline constexpr const char* kJackAssignmentsJson =
     "input\",\"direction\":\"in\",\"sig\":\"cv-bi\",\"help\":\"Incoming voltage "
     "modulates quality.\"},{\"name\":\"Feedback\",\"group\":\"CV "
     "input\",\"direction\":\"in\",\"sig\":\"cv-bi\",\"help\":\"Incoming voltage "
-    "modulates feedback.\"},{\"name\":\"Slice\",\"group\":\"Trigger "
+    "modulates feedback.\"},{\"name\":\"Routing source\",\"group\":\"CV "
+    "input\",\"direction\":\"in\",\"sig\":\"cv-bi\",\"help\":\"Incoming voltage is a "
+    "source on the routing knobs, with its own depth on each "
+    "knob.\"},{\"name\":\"Slice\",\"group\":\"Trigger "
     "input\",\"direction\":\"in\",\"sig\":\"trig\",\"help\":\"An incoming trigger "
     "starts a new slice.\"},{\"name\":\"Input envelope out\",\"short\":\"Input "
     "envelope\",\"group\":\"Envelope "
     "output\",\"direction\":\"out\",\"sig\":\"cv-uni\",\"help\":\"Sends the input "
-    "envelope from this jack.\"},{\"name\":\"Output envelope "
-    "out\",\"short\":\"Output envelope\",\"group\":\"Envelope "
-    "output\",\"direction\":\"out\",\"sig\":\"cv-uni\",\"help\":\"Sends the output "
     "envelope from this jack.\"},{\"name\":\"Slice trigger "
     "out\",\"short\":\"Slice trigger\",\"group\":\"Trigger "
     "output\",\"direction\":\"out\",\"sig\":\"trig\",\"help\":\"Sends a trigger "
-    "whenever a slice starts.\"},{\"name\":\"Output transient "
-    "out\",\"short\":\"Output transients\",\"group\":\"Trigger "
-    "output\",\"direction\":\"out\",\"sig\":\"trig\",\"help\":\"Sends a trigger when "
-    "the output detector finds a transient.\"},{\"name\":\"Input contour "
+    "whenever a slice starts.\"},{\"name\":\"Input contour "
     "out\",\"short\":\"Input contour\",\"group\":\"Envelope "
-    "output\",\"direction\":\"out\",\"sig\":\"cv-uni\",\"help\":\"Sends the input "
-    "contour from this jack.\"},{\"name\":\"Output contour "
-    "out\",\"short\":\"Output contour\",\"group\":\"Envelope "
-    "output\",\"direction\":\"out\",\"sig\":\"cv-uni\",\"help\":\"Sends the output "
+    "output\",\"direction\":\"out\",\"sig\":\"cv-bi\",\"help\":\"Sends the input "
     "contour from this jack.\"},{\"name\":\"Input pulses out\",\"short\":\"Input "
     "pulses\",\"group\":\"Envelope "
-    "output\",\"direction\":\"out\",\"sig\":\"cv-uni\",\"help\":\"Sends the input "
-    "pulses from this jack.\"},{\"name\":\"Output pulses out\",\"short\":\"Output "
-    "pulses\",\"group\":\"Envelope "
+    "output\",\"direction\":\"out\",\"sig\":\"cv-bi\",\"help\":\"Sends the input "
+    "pulses from this jack.\"},{\"name\":\"Output envelope "
+    "out\",\"short\":\"Output envelope\",\"group\":\"Envelope "
     "output\",\"direction\":\"out\",\"sig\":\"cv-uni\",\"help\":\"Sends the output "
-    "pulses from this jack.\"},{\"name\":\"Routing source\",\"group\":\"CV "
-    "input\",\"direction\":\"in\",\"sig\":\"cv-bi\",\"help\":\"Incoming voltage is a "
-    "source on the routing knobs, with its own depth on each "
-    "knob.\"}],\"jacks\":[{\"id\":\"trig.in\",\"panel\":\"Trig "
+    "envelope from this jack.\"},{\"name\":\"Output transient "
+    "out\",\"short\":\"Output transients\",\"group\":\"Trigger "
+    "output\",\"direction\":\"out\",\"sig\":\"trig\",\"help\":\"Sends a trigger when "
+    "the output detector finds a transient.\"},{\"name\":\"Output contour "
+    "out\",\"short\":\"Output contour\",\"group\":\"Envelope "
+    "output\",\"direction\":\"out\",\"sig\":\"cv-bi\",\"help\":\"Sends the output "
+    "contour from this jack.\"},{\"name\":\"Output pulses "
+    "out\",\"short\":\"Output pulses\",\"group\":\"Envelope "
+    "output\",\"direction\":\"out\",\"sig\":\"cv-bi\",\"help\":\"Sends the output "
+    "pulses from this jack.\"}],\"jacks\":[{\"id\":\"trig.in\",\"panel\":\"Trig "
     "In\",\"field\":\"jack.j3.function\"},{\"id\":\"cv.in\",\"panel\":\"CV "
     "In\",\"field\":\"jack.j4.function\"},{\"id\":\"trig.1\",\"panel\":\"Trig "
     "1\",\"field\":\"jack.j5.function\"},{\"id\":\"env.1\",\"panel\":\"Env "

@@ -8,17 +8,22 @@ namespace capicola {
 // The adaptive comb in the feedback path: the feedback goes into one DeluxeLine and comes back out of eight taps L
 // samples back (or spread inside L), so with Feedback up it repeats every L: a comb. L comes from the keyframes:
 //
-//   Size (0..1)  one knob for all of it (heavylight, 2026-11-02). 0 = off: the feedback passes straight through,
-//                exactly as without the comb. Just above 0 the comb fades in (kOnBand of the knob); from there,
-//                together:
-//                - L sweeps, in log, from one keyframe period (twice the latest keyframe spacing: a pitched comb on
-//                  the material's tone) to the grain's length (Grain Size keyframes at that spacing: repeats at the
-//                  grain's rate);
-//                - the taps spread from all eight on L (one clean comb) to golden-ratio fractions of L (kFrac):
-//                  irregular, so they can't line up into a shorter comb (evenly spaced, at L/8 .. L, they did: the
-//                  ring went up in pitch instead of spreading), a cloud of repeats around L.
-//                The taps' sum is scaled from 1/8 (together, in phase) to 1/sqrt(8) (spread, not): a plain 1/8 lost
-//                ~9 dB as they spread.
+//   Size (0..1)    0 = off: the feedback passes straight through, exactly as without the comb. Just above 0 the
+//                  comb fades in (kOnBand of the knob); from there L sweeps, in log, from one keyframe period (twice
+//                  the latest keyframe spacing: a pitched comb on the material's tone) to the grain's length (Grain
+//                  Size keyframes at that spacing: repeats at the grain's rate).
+//   Spread (0..1)  where the taps are (heavylight, 2026-12-06: a knob of its own, not Size's). 0 = all eight on L
+//                  (one clean comb); 1 = golden-ratio fractions of L (kFrac): irregular, so they can't line up into
+//                  a shorter comb (evenly spaced, at L/8 .. L, they did: the ring went up in pitch instead of
+//                  spreading), a cloud of repeats around L. The taps' sum is scaled from 1/8 (together, in phase)
+//                  to 1/sqrt(8) (spread, not): a plain 1/8 lost ~9 dB as they spread.
+//
+//   Mod (-1..1 each, heavylight, 2026-12-06)  a modulator moving the comb, three ways:
+//                - distribution: the taps' shares of L morph from the golden-ratio set towards a second irregular
+//                  set (kFracUp, a positive modulator) or a third (kFracDown, a negative one). The tap on L stays,
+//                  so the repeat rate holds while the cloud inside it changes;
+//                - time: L itself, up to an octave either way (kModTimeOct);
+//                - spread: added to Spread, so the taps close up and open out.
 //
 // An L past the line's reach is folded down by octaves (halved until it fits), keeping its rhythm. L is smoothed in
 // log (kBaseGlide: the spacing jumps from keyframe to keyframe); the taps' places are worked out once a block (Block)
@@ -37,6 +42,8 @@ class AdaptiveComb {
     void Init() {
         line.Init();
         sizeT = size = 0.0f;
+        spreadT = spreadK = 0.0f;
+        modDist = modTime = modSpread = spreadMod = 0.0f;
         amt = 0.0f;
         norm = 1.0f / kTaps;
         logPeriodT = logGrainT = logBase = std::log(kBaseInit);
@@ -45,6 +52,10 @@ class AdaptiveComb {
     }
 
     void SetSize(float s)   { sizeT = Clamp01(s); }
+    void SetSpread(float s) { spreadT = Clamp01(s); }
+    void SetMod(float dist, float time, float spread) {
+        modDist = Clamp(dist, -1.0f, 1.0f); modTime = Clamp(time, -1.0f, 1.0f); modSpread = Clamp(spread, -1.0f, 1.0f);
+    }
     // Once a block, from the recorder: the latest keyframe spacing and the grain's length, samples (0 = unknown,
     // the last kept).
     void SetKeyframes(float spacing, float grain) {
@@ -57,17 +68,23 @@ class AdaptiveComb {
     // Once a block, before its n samples.
     void Block(int n) {
         const float fn = (float)n;
-        size += Slew(sizeT - size, kKnobSlew * fn);
+        size    += Slew(sizeT - size, kKnobSlew * fn);
+        spreadK += Slew(spreadT - spreadK, kKnobSlew * fn);
         const float s = (size - kOnBand) / (1.0f - kOnBand);
         const float sw = s < 0.0f ? 0.0f : s;
-        const float spread = sw;   // (one knob: the taps spread as L grows)
+        spreadMod += Slew(modSpread - spreadMod, kModSlew * fn);   // (glided: the taps' scale follows the spread)
+        const float spread = Clamp01(spreadK + spreadMod);   // (the knob, the modulator on top)
         const float logT = logPeriodT + (logGrainT - logPeriodT) * sw;
         logBase += (logT - logBase) * (1.0f - std::pow(1.0f - kBaseGlide, fn));
-        base = std::exp(logBase);
+        base = std::exp(logBase + modTime * kModTimeOct * 0.6931472f);   // (after the glide: the taps' slew smooths it)
         while (base > kTapMax) base *= 0.5f;   // (an octave down, the rhythm kept)
+        if (base < kTapMin) base = kTapMin;
         norm = std::pow((float)kTaps, -(1.0f - 0.5f * spread));
+        const float* to = modDist >= 0.0f ? kFracUp : kFracDown;
+        const float  d  = std::fabs(modDist);
         for (int j = 0; j < kTaps; j++) {
-            const float r = 1.0f - spread * (1.0f - kFrac[j]);
+            const float frac = kFrac[j] + d * (to[j] - kFrac[j]);
+            const float r = 1.0f - spread * (1.0f - frac);
             float target = base * r;
             if (target < kTapMin) target = kTapMin;
             tapStep[j] = Slew(target - tapD[j], kTapSlew * fn) / fn;
@@ -92,6 +109,12 @@ class AdaptiveComb {
     // Where the taps spread to, as shares of L: one on L, the others the fractional parts of j x the golden ratio
     // (j = 1..7), irregular.
     static constexpr float kFrac[kTaps] = {1.0f, 0.618f, 0.236f, 0.854f, 0.472f, 0.090f, 0.708f, 0.326f};
+    // Where the distribution modulation morphs them to: the same construction on sqrt(2) and on sqrt(3), so each
+    // set is irregular and no two sets share a tap but the one on L.
+    static constexpr float kFracUp  [kTaps] = {1.0f, 0.414f, 0.828f, 0.243f, 0.657f, 0.071f, 0.485f, 0.899f};
+    static constexpr float kFracDown[kTaps] = {1.0f, 0.732f, 0.464f, 0.196f, 0.928f, 0.660f, 0.392f, 0.124f};
+    static constexpr float kModTimeOct = 1.0f;    // the time modulation's reach, octaves either way
+    static constexpr float kModSlew   = 1.0f / 2400.0f;   // the spread modulation's glide: end to end in 50 ms
     static constexpr float kTapMin    = 8.0f;     // samples
     static constexpr float kTapMax    = 8000.0f;  // (inside the line, with the linear read's second sample)
     static constexpr float kBaseInit  = 2400.0f;  // (50 ms, until the first keyframes)
@@ -106,7 +129,8 @@ class AdaptiveComb {
     static float Slew(float d, float r) { return d > r ? r : d < -r ? -r : d; }
 
     float tapD[kTaps], tapStep[kTaps];
-    float sizeT, size, amt, norm, logPeriodT, logGrainT, logBase, base;
+    float sizeT, size, spreadT, spreadK, amt, norm, logPeriodT, logGrainT, logBase, base;
+    float modDist, modTime, modSpread, spreadMod;
 };
 
 } // namespace capicola

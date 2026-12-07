@@ -69,10 +69,10 @@ private:
     Granule<bufsz> granule[2];
     int   liveG;     // index of the grain fading in / steady
     PcmRing* pcmRing;   // the input as PCM (optional: Init); null = keyframes only
-    bool     pcmOn;     // SetPcm: play from the PCM
-    float    pcmW;      // the PCM's share of every read, ramping to pcmOn over kPcmFade
+    float    pcmT;      // SetPcm: the PCM's share to play, 0 = the keyframes only .. 1 = the PCM only
+    float    pcmW;      // the PCM's share of every read, moving to pcmT at kPcmStep a sample
     float    shapeNorm; // the shaped keyframes' level match (UpdateShapeNorm)
-    bool     pcmBlock;  // this block reads the PCM (pcmOn, or its share still ramping out)
+    bool     pcmBlock;  // this block reads the PCM (it has a share, or its share is still ramping out)
     float xGain;     // gain of granule[liveG]; the other grain gets 1-xGain
     float xStep;     // per-sample ramp, 1/curFade
 
@@ -118,7 +118,8 @@ private:
     float character;          // 0 = quake, 0.5 = bypass, 1 = sinc
 
     static constexpr float kBypassEps = 1e-4f;
-    // The keyframes <-> PCM crossfade at the top of Quality: 20 ms, run once when the knob crosses the boundary.
+    // The keyframes <-> PCM crossfade at the top of Quality: 20 ms end to end. The share follows its target no
+    // faster than this, so crossing the boundary is one fade and a modulated share glides.
     static constexpr float kPcmFade = 960.0f;
     static constexpr float kPcmStep = 1.0f / kPcmFade;
     // After a hit's ramp, how long no leash splice may take the head off the
@@ -252,11 +253,10 @@ private:
     template <bool kPcm>
     float ReadPairT() {
         auto shape = [this](float v) { return Shape(v) * shapeNorm; };
-        if constexpr (kPcm) {   // (the PCM's share: to its target in kPcmFade samples, once, at the boundary)
-            const float tgt = pcmOn ? 1.0f : 0.0f;
-            if (pcmW != tgt) {
-                pcmW += (tgt > pcmW) ? kPcmStep : -kPcmStep;
-                if ((tgt - pcmW) * (pcmOn ? 1.0f : -1.0f) <= 0.0f) pcmW = tgt;
+        if constexpr (kPcm) {   // (the PCM's share: towards its target, kPcmFade samples end to end)
+            if (pcmW != pcmT) {
+                const float d = pcmT - pcmW;
+                pcmW = (d > kPcmStep) ? pcmW + kPcmStep : (d < -kPcmStep) ? pcmW - kPcmStep : pcmT;
                 granule[0].SetPcm(pcmRing, pcmW);
                 granule[1].SetPcm(pcmRing, pcmW);
             }
@@ -286,7 +286,7 @@ public:
         shapers   = sh;
         pcmRing   = pcm;
         if (pcmRing) pcmRing->Reset();
-        pcmOn = false;
+        pcmT  = 0.0f;
         pcmW  = 0.0f;
         pcmBlock = false;
         drive     = 1.0f;
@@ -343,10 +343,11 @@ public:
 
     State GetState() { return currentState; }
 
-    // The top of Quality: play from the PCM (true) or the keyframes. Crossing over crossfades the two once, over
-    // kPcmFade; past it only the one runs.
-    void SetPcm(bool on) { pcmOn = on && pcmRing; }
-    bool PcmOn() const { return pcmOn; }
+    // The top of Quality: the PCM's share of what plays, 0 = the keyframes only .. 1 = the PCM only. In between
+    // both are read and mixed, sample by sample (heavylight, 2026-12-06: so modulation can dip out of the PCM);
+    // at either end only the one runs.
+    void SetPcm(float share) { pcmT = !pcmRing ? 0.0f : share < 0.0f ? 0.0f : share > 1.0f ? 1.0f : share; }
+    bool PcmOn() const { return pcmT > 0.0f; }
 
     uint32_t TransientCount() const { return transientCount; }
     float    PairGain()       const { return xGain; }             // takeover ramp state
@@ -476,7 +477,7 @@ public:
 
     void ProcessBlock(const float* in, float* out, size_t size) {
         lastBlockSize  = (int)size;
-        pcmBlock       = pcmRing && (pcmOn || pcmW > 0.0f);
+        pcmBlock       = pcmRing && (pcmT > 0.0f || pcmW > 0.0f);
         firedThisBlock = false;
         if (currentRequest != Request::NONE) HandleRequest();
 

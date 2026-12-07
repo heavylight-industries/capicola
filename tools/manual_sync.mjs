@@ -101,13 +101,15 @@ many("kDepthKnob", V.depth.knobs.map(knob));
 out.push("/* Routing and Secondary are preset components: per-field names and help */");
 names("kRouteName", V.routing.knobs.map(k => k.l));
 many("kRouteHelp", V.routing.knobs.map(knob));
-// Engine settings stores P1..P5; the feedback and envelope page stores its own P1..P5 (P2 is Feedback Tone).
-const secField = V.secondary.knobs.slice(0, 5);
+// Engine settings: P1..P5 are its norms, P6 its stereo wheel; the Feedback and Mod pages name all six of their own knobs (Feedback P5 is Feedback Tone).
+const secField = V.secondary.knobs.slice(0, 6);
 names("kSecName", secField.map(k => k.l));
 many("kSecHelp", secField.map(knob));
-const difField = V.diffusion.knobs.slice(0, 5);
+const difField = V.diffusion.knobs;
 names("kDifName", difField.map(k => k.l));
 many("kDifHelp", difField.map(knob));
+names("kMdName", V.modpage.knobs.map(k => k.l));
+many("kMdHelp", V.modpage.knobs.map(knob));
 out.push("/* Manual sections: the overviews with no entity to hang on, and the\n" +
          " * gestures that belong to no button. */");
 one("kRoutingOverview", V.routing.overview);
@@ -119,6 +121,7 @@ const pageHelp = (name, html) => out.push(
 pageHelp("kRoutingPageHelpJson", V.routing.overview);
 pageHelp("kSecondaryPageHelpJson", V.secondary.overview);
 pageHelp("kDiffusionPageHelpJson", V.diffusion.overview);
+pageHelp("kModPageHelpJson", V.modpage.overview);
 one("kGesturesOverview", V.gestures.overview);
 one("kPotCatch", full(G("catch")));
 one("kSlicing", full(G("slice")));
@@ -151,6 +154,7 @@ names("kJackId", M.JACK_ASSIGNMENTS.map(j => j.id));
 names("kJackPanel", M.JACK_ASSIGNMENTS.map(j => j.panel));
 names("kJackShort", M.JACK_ASSIGNMENTS.map(j => j.short));
 names("kJackFieldId", M.JACK_ASSIGNMENTS.map(j => j.field));
+names("kJackOptionName", M.JACK_ASSIGNMENTS.map(j => `${j.panel} (${j.socket})`));
 names("kJackFunctionName", M.JACK_FUNCTIONS.map(f => f.name));
 many("kJackFunctionHelp", M.JACK_FUNCTIONS.map(f => f.help));
 one("kJackFunctionDispJson", JSON.stringify({kind: "enum", labels: M.JACK_FUNCTIONS.map(f => f.name)}));

@@ -325,10 +325,28 @@ static void gesture_base_values()
     NEAR(controls::BaseForEffective(0.9f, -0.4f), 1.0f);
 }
 
+/* A folded contour or pulse goes negative at its jack, down to -5 V; an envelope never does. */
+static void folded_outputs()
+{
+    Options o;
+    o.function[0] = kInputContour;  o.function[1] = kOutputContour;
+    o.function[2] = kInputPulses;   o.function[3] = kOutputPulses;
+    o.function[4] = kInputEnvelope;
+    Signals s;
+    s.inCont = -0.4f; s.outCont = -1.6f; s.inPuls = -1.0f; s.outPuls = 0.5f; s.inEnv = -0.4f;
+    const auto plan = Route(o, s);
+    NEAR(plan.volts[0], -2.0f);
+    NEAR(plan.volts[1], -5.0f);
+    NEAR(plan.volts[2], -5.0f);
+    NEAR(plan.volts[3], 2.5f);
+    NEAR(plan.volts[4], 0.0f);
+}
+
 int main()
 {
     storage();
     output_signals();
+    folded_outputs();
     direct_cv();
     slice_inputs();
     hardware_switching();

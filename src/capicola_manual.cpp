@@ -65,7 +65,7 @@ static VirtualButton b2 = VirtualButton(kButtonB2, manual_text::kButtonName[1])
 static VirtualButton b3 = VirtualButton(kButtonB3, manual_text::kButtonName[2])
     .Ident("b3")
     .Role(VirtualButton::Role::Modal)
-    .Action("click", "Engine / Feedback & Mod / Routing")
+    .Action("click", "Engine / Routing / Feedback / Mod")
     .Action("hold", "Control all on Routing and Depth; elsewhere Shift, snap knobs to their target");
 
 /* ── Routing-page fields ──────────────────────────────────────────────────
@@ -117,35 +117,52 @@ extern const char* const kSecFieldDisp[5] = {
     "{\"kind\":\"norm\"}",
 };
 
+/* Engine Settings' P6, the stereo wheel: an enum after the five norms (its name and help: manual_text's sixth). */
+extern const char* const kSecStereoId   = "sec.stereo";
+extern const char* const kSecStereoDisp =
+    "{\"kind\":\"enum\",\"labels\":[\"Linked\",\"Locked\",\"Mid/Side\",\"Mono\"]}";
+
 extern const char* const kSecFieldHelp[5] = {
     manual_text::kSecHelp[0], manual_text::kSecHelp[1], manual_text::kSecHelp[2],
     manual_text::kSecHelp[3], manual_text::kSecHelp[4],
 };
 
-/* ── Feedback and envelope page fields ────────────────────────────────────
- * DiffusionStore (main.cpp) emits these as f32 fields, P1..P5. P2 is the
- * feedback bandpass, with the identity it has always had. */
+/* ── Feedback and Mod page fields ─────────────────────────────────────────
+ * ModPageStore (main.cpp) emits these, [page][pot]: P1..P5 as f32 fields, P6
+ * (the page's mod source) as an enum with the routing wheel's labels. The
+ * Feedback page's P5 is the feedback bandpass, with the identity it has
+ * always had. */
 
-extern const char* const kDifFieldId[5] = {
-    "fb.size", "sec.fbtone", "fb.width", "fb.fold", "fb.delay",
+extern const char* const kPgFieldId[2][6] = {
+    {"fb.size",   "fb.modtarget", "fb.spread", "fb.depth",  "sec.fbtone", "fb.source"},
+    {"mod.width", "mod.target",   "mod.fold",  "mod.depth", "mod.delay",  "mod.source"},
 };
 
-extern const char* const kDifFieldName[5] = {
-    manual_text::kDifName[0], manual_text::kDifName[1], manual_text::kDifName[2],
-    manual_text::kDifName[3], manual_text::kDifName[4],
+extern const char* const kPgFieldName[2][6] = {
+    {manual_text::kDifName[0], manual_text::kDifName[1], manual_text::kDifName[2],
+     manual_text::kDifName[3], manual_text::kDifName[4], manual_text::kDifName[5]},
+    {manual_text::kMdName[0], manual_text::kMdName[1], manual_text::kMdName[2],
+     manual_text::kMdName[3], manual_text::kMdName[4], manual_text::kMdName[5]},
 };
 
-extern const char* const kDifFieldDisp[5] = {
-    "{\"kind\":\"norm\"}",
-    "{\"kind\":\"exp\",\"lo\":100,\"hi\":21600,\"unit\":\"Hz\"}",
-    "{\"kind\":\"exp\",\"lo\":25.2,\"hi\":1000,\"unit\":\"ms\"}",
-    "{\"kind\":\"norm\"}",
-    "{\"kind\":\"linear\",\"lo\":0,\"hi\":500,\"unit\":\"ms\"}",
+#define CAPICOLA_DISP_NORM  "{\"kind\":\"norm\"}"
+#define CAPICOLA_DISP_DEPTH "{\"kind\":\"linear\",\"lo\":-1,\"hi\":1}"
+extern const char* const kPgFieldDisp[2][6] = {
+    {CAPICOLA_DISP_NORM, CAPICOLA_DISP_NORM,
+     CAPICOLA_DISP_NORM, CAPICOLA_DISP_DEPTH,
+     "{\"kind\":\"exp\",\"lo\":100,\"hi\":21600,\"unit\":\"Hz\"}", ""},
+    {"{\"kind\":\"exp\",\"lo\":25.2,\"hi\":1000,\"unit\":\"ms\"}", CAPICOLA_DISP_NORM,
+     CAPICOLA_DISP_NORM, CAPICOLA_DISP_DEPTH,
+     "{\"kind\":\"linear\",\"lo\":0,\"hi\":500,\"unit\":\"ms\"}", ""},
 };
+#undef CAPICOLA_DISP_NORM
+#undef CAPICOLA_DISP_DEPTH
 
-extern const char* const kDifFieldHelp[5] = {
-    manual_text::kDifHelp[0], manual_text::kDifHelp[1], manual_text::kDifHelp[2],
-    manual_text::kDifHelp[3], manual_text::kDifHelp[4],
+extern const char* const kPgFieldHelp[2][6] = {
+    {manual_text::kDifHelp[0], manual_text::kDifHelp[1], manual_text::kDifHelp[2],
+     manual_text::kDifHelp[3], manual_text::kDifHelp[4], manual_text::kDifHelp[5]},
+    {manual_text::kMdHelp[0], manual_text::kMdHelp[1], manual_text::kMdHelp[2],
+     manual_text::kMdHelp[3], manual_text::kMdHelp[4], manual_text::kMdHelp[5]},
 };
 
 /* ── Options (no knob — programmer only) ───────────────────────────────── */
@@ -236,7 +253,9 @@ void DescribeJacks(hostlink::Host& host, const jacks::Options& o)
     for (uint8_t j = 0; j < jacks::kNumJacks; ++j)
     {
         const uint8_t f = jacks::FunctionAt(o, j);
-        const JackSig sig = (jacks::IsCvInput(f) || jacks::IsWheelSource(f)) ? JackSig::CvBi
+        const bool folds = f == jacks::kInputContour || f == jacks::kOutputContour
+                        || f == jacks::kInputPulses  || f == jacks::kOutputPulses;   // (bipolar once folded)
+        const JackSig sig = (jacks::IsCvInput(f) || jacks::IsWheelSource(f) || folds) ? JackSig::CvBi
             : (f == jacks::kSlice || f == jacks::kSliceTrigger || f == jacks::kOutputTransient)
                 ? JackSig::Trig : JackSig::CvUni;
         published[j + 2] = Jack(manual_text::kJackId[j], manual_text::kJackPanel[j], sig)

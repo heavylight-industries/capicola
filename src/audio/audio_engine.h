@@ -57,9 +57,16 @@ class AudioEngine
     void SetDrive               (float d);       // keyframe waveshaper drive
     void SetDriveCharacter      (float c);       // 0 = sinc, 0.5 = clean, 1 = sin
     void SetQuality             (float epsilon); // P5 — analyzer keyframe threshold ε
-    void SetPcm                 (bool on);       // P5's top: the heads read the input's PCM, not the keyframes
+    void SetPcm                 (float share);   // P5's top: the input's PCM's share of what the heads read, 0..1
     bool PcmOn() const;
-    void SetCombSize            (float size01);  // the feedback comb, 0 = off .. one keyframe period .. the grain (Comb page P1)
+    void SetCombSize            (float size01);  // the feedback comb, 0 = off .. one keyframe period .. the grain (Feedback P1)
+    void SetCombSpread          (float spread01);// its taps, 0 = together on L .. 1 = spread inside it (Feedback P3)
+    void SetCombMod             (float dist, float time, float spread);   // its modulation, -1..1 each (Feedback P2, P4, P6)
+    /* Engine Settings P6. Linked: each channel its own detector and grains, kept together (lib/StereoAlign.h).
+     * Locked: a hit on either channel cuts both. Mid/side: the recorders run on mid and side, locked. Mono:
+     * mid/side with the side left out. */
+    enum Stereo { kStereoLinked, kStereoLocked, kStereoMidSide, kStereoMono, kStereoModes };
+    void SetStereoMode          (int mode);
 
 #ifdef CAPICOLA_PROFILE
     /* Profiling (the bench image's serial stream). Stage timings in core
@@ -104,12 +111,12 @@ class AudioEngine
     float ContourIn()  const { return contourIn.Value(); }
     float ContourOut() const { return contourOut.Value(); }
     /* PULS (lib/Pulse.h), 0..1: a Gaussian per hit at the same points and strengths; the input side's peak on the
-     * hit as heard (lead = the Fade), the output side's from its hit (lead 0). Width: the Comb page's P3. */
+     * hit as heard (lead = the Fade), the output side's from its hit (lead 0). Width: the Mod page's P1. */
     float PulseIn()  const { return pulseIn.Value(); }
     float PulseOut() const { return pulseOut.Value(); }
     void  SetPulseWidth(float seconds);
-    void  SetHitFold(float amount01);   // the hits' strengths through a sine folder, 0 = as they are (Comb page P4)
-    void  SetModDelay(float seconds);   // CONT and PULS later than their hits (Comb page P5)
+    void  SetHitFold(float amount01);   // the hits' strengths through a sine folder, 0 = as they are (Mod P3)
+    void  SetModDelay(float seconds);   // CONT and PULS later than their hits (Mod P5)
     float EnvNormIn()  const { return envNormIn; }     // 0..1 (max of L/R)
     float EnvNormOut() const { return envNormOut; }    // 0..1
 
@@ -136,6 +143,10 @@ class AudioEngine
      * glide over ~8 ms a block; gains also ramp sample by sample through each block. A polarity flip still jumps. */
     float mixT = 1.0f;
     float fbAmtT = 0.0f;
+    float fbFcT = 0.02f, fbFc = 0.02f;   // the feedback bandpass's centre: as set, and glided
+    int   stereoT = kStereoLinked, stereo = kStereoLinked;   // the stereo mode: as set, and as playing
+    int   stereoSwap = 0;   // 1: this block's wet fades out and the mode changes after it; 2: this block's fades in
+    float side = 1.0f;      // the side's share at the decode (mono: 0), ramped through a block
     float pitchT = 1.0f, pitchS = 1.0f, stretchT = 1.0f, stretchS = 1.0f;
     void  GlideControls(std::size_t m, float& fbFrom, float& mixFrom);
 

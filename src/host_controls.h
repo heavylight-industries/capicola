@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "alchemy/surface/pager.h"
+#include "control_state.h"
 #include "hardware.h"
 #include "jack_routing.h"
 
@@ -51,11 +52,11 @@ inline bool SetSecondary(alchemy::PotState* states, alchemy::PotState& band,
     unsigned pot;
     float value;
     if (!ReadNorm(offset, data, size, NUM_POTS, pot, value)) return false;
-    // Secondary P6 is also the feedback page's P2.
+    // Secondary P6 is also the Feedback page's P5.
     if (pot == 5)
     {
         band.stored = value;
-        alchemy::InitCatch(band, phys[1]);
+        alchemy::InitCatch(band, phys[kFbTonePot]);
         states[pot].stored = band.stored;
     }
     else
@@ -66,16 +67,34 @@ inline bool SetSecondary(alchemy::PotState* states, alchemy::PotState& band,
     return true;
 }
 
-// The feedback and envelope page: its P2 is the control Secondary P6 holds.
-inline bool SetDiffusion(alchemy::PotState* states, alchemy::PotState* secondary, unsigned stored,
-                         uint16_t offset, const uint8_t* data, uint16_t size,
-                         const float* phys)
+// A Feedback or Mod page field: P1..P5 are norms, then one byte, the page's mod source. fbTone is the pot
+// that is the control Secondary P6 holds (the Feedback page's P5), or NUM_POTS on a page without one.
+// A wheel's byte (Engine Settings' stereo mode): the value, and its wheel decoupled until the knob finds it.
+inline bool SetWheel(uint8_t& value, bool& caught, uint8_t count, const uint8_t* data, uint16_t size)
 {
+    if (size != 1 || data[0] >= count) return false;
+    value  = data[0];
+    caught = false;
+    return true;
+}
+
+inline bool SetModPage(alchemy::PotState* states, const bool* enabled, uint8_t& source, bool& sourceCaught,
+                       uint8_t numSources, alchemy::PotState* secondary, unsigned fbTone,
+                       uint16_t offset, const uint8_t* data, uint16_t size,
+                       const float* phys)
+{
+    if (offset == kPageKnobs * sizeof(float))
+    {
+        if (size != 1 || data[0] >= numSources) return false;
+        source       = data[0];
+        sourceCaught = false;
+        return true;
+    }
     unsigned pot;
     float value;
-    if (!ReadNorm(offset, data, size, stored, pot, value)) return false;
-    if (pot == 1)
-        return SetSecondary(secondary, states[1], 5 * sizeof(float), data, size, phys);
+    if (!ReadNorm(offset, data, size, kPageKnobs, pot, value) || !enabled[pot]) return false;
+    if (pot == fbTone)
+        return SetSecondary(secondary, states[fbTone], 5 * sizeof(float), data, size, phys);
     states[pot].stored = value;
     alchemy::InitCatch(states[pot], phys[pot]);
     return true;

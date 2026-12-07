@@ -45732,10 +45732,10 @@ Z" />
 
 /* ─── The firmware's palette (main.cpp) ─────────────────────────────── */
 const C = {
-  blue:   "#1e6eff", ice: "#96d2ff", orange: "#ff6e0f",
-  violet: "#a028ff", pink: "#ff3c96", teal: "#00dcc8", indigo: "#7846ff", center: "#8a8a8a",
+  blue:   "#1e6eff", ice: "#96d2ff", orange: "#ff6e0f", red: "#ff201a",
+  violet: "#a028ff", pink: "#ff3c96", teal: "#00dcc8", lilac: "#a050ff", center: "#8a8a8a",
   silk:   "#d6d2c4", green: "#14ff28", white: "#fff1e2",
-  magenta: "#ff0096", lime: "#aaff00", cyan: "#00beff", lavender: "#9678ff", yellow: "#ffc800",
+  magenta: "#ff0096", lime: "#8cf028", cyan: "#00beff", lavender: "#9678ff", yellow: "#ffc800",
   cap: "#26251f", capEdge: "#3a3931", pointer: "#d6d2c4", hole: "#0b0c09"
 };
 
@@ -45758,12 +45758,12 @@ replaces the oldest. Panel saves name themselves <strong>Save 1</strong>,
 <strong>Save 2</strong> and so on, so the programmer shows their order; a name you give
 a save in the programmer is kept. Recall an older one from the web programmer: load it
 onto the module, then save from the panel to make it your latest. Presets include Primary, Depth, Routing,
-Engine settings, Feedback &amp; Mod and Options.`;
+Engine settings, Feedback, Mod and Options.`;
 const SNAP_TARGET = `<strong>Shift Snap Target</strong> (web programmer, Options) picks where
 a knob snaps: <strong>Factory</strong>, or <strong>Save point</strong>, its value in your latest save (slot 1),
 so each knob toggles between where you are and where you saved. Save point falls back
-to factory while nothing is saved. Comb Size, Pulse Width, Mod Fold and Mod Delay always snap to
-their factory values.`;
+to factory while nothing is saved. The settings on the Feedback and Mod pages always snap to their factory values, apart from
+Feedback Tone.`;
 
 const JACK_ASSIGN = `Each of the six CV jacks has its own function (web programmer, Options): a CV
 input straight to one Primary knob, where 5 V is the knob's full range; a slice trigger input; an
@@ -45778,7 +45778,7 @@ output transients, the input envelope, the output envelope, the input or output 
 input or output pulses (web programmer, Options). A contour is the accent line of the hits: at each hit it
 glides, smoothly, to that hit's strength, taking as long as the gap since the hit before,
 and holds until the next, so it never dips between hits. The pulses are a Gaussian on every hit, as
-tall as the hit is strong, their width on the Feedback & Mod page. By default Trig 2
+tall as the hit is strong, their width on the Mod page. By default Trig 2
 carries the input contour and Env 2 the input pulses. The 6pm pips always show the
 slices, the contour, TKEO and the pulses, whatever the jacks carry.`;
 
@@ -45797,35 +45797,36 @@ const JACK_FUNCTIONS = [
     help: "Incoming voltage modulates quality." },
   { name: "Feedback", group: "CV input", direction: "in", sig: "cv-bi",
     help: "Incoming voltage modulates feedback." },
+  { name: "Routing source", group: "CV input", direction: "in", sig: "cv-bi",
+    help: "Incoming voltage is a source on the routing knobs, with its own depth on each knob." },
   { name: "Slice", group: "Trigger input", direction: "in", sig: "trig",
     help: "An incoming trigger starts a new slice." },
   { name: "Input envelope out", short: "Input envelope", group: "Envelope output", direction: "out", sig: "cv-uni",
     help: "Sends the input envelope from this jack." },
-  { name: "Output envelope out", short: "Output envelope", group: "Envelope output", direction: "out", sig: "cv-uni",
-    help: "Sends the output envelope from this jack." },
   { name: "Slice trigger out", short: "Slice trigger", group: "Trigger output", direction: "out", sig: "trig",
     help: "Sends a trigger whenever a slice starts." },
+  { name: "Input contour out", short: "Input contour", group: "Envelope output", direction: "out", sig: "cv-bi",
+    help: "Sends the input contour from this jack." },
+  { name: "Input pulses out", short: "Input pulses", group: "Envelope output", direction: "out", sig: "cv-bi",
+    help: "Sends the input pulses from this jack." },
+  { name: "Output envelope out", short: "Output envelope", group: "Envelope output", direction: "out", sig: "cv-uni",
+    help: "Sends the output envelope from this jack." },
   { name: "Output transient out", short: "Output transients", group: "Trigger output", direction: "out", sig: "trig",
     help: "Sends a trigger when the output detector finds a transient." },
-  { name: "Input contour out", short: "Input contour", group: "Envelope output", direction: "out", sig: "cv-uni",
-    help: "Sends the input contour from this jack." },
-  { name: "Output contour out", short: "Output contour", group: "Envelope output", direction: "out", sig: "cv-uni",
+  { name: "Output contour out", short: "Output contour", group: "Envelope output", direction: "out", sig: "cv-bi",
     help: "Sends the output contour from this jack." },
-  { name: "Input pulses out", short: "Input pulses", group: "Envelope output", direction: "out", sig: "cv-uni",
-    help: "Sends the input pulses from this jack." },
-  { name: "Output pulses out", short: "Output pulses", group: "Envelope output", direction: "out", sig: "cv-uni",
+  { name: "Output pulses out", short: "Output pulses", group: "Envelope output", direction: "out", sig: "cv-bi",
     help: "Sends the output pulses from this jack." },
-  { name: "Routing source", group: "CV input", direction: "in", sig: "cv-bi",
-    help: "Incoming voltage is a source on the routing knobs, with its own depth on each knob." },
 ];
-/* The six CV jacks, J3..J8, by their printed names; `default` indexes JACK_FUNCTIONS. */
+/* The six CV jacks, J3..J8, by their printed names; `default` indexes JACK_FUNCTIONS; `socket` is the name the web
+ * programmer's panel drawing gives the jack, shown after its own in the Options list. */
 const JACK_ASSIGNMENTS = [
-  { id: "trig.in", panel: "Trig In", short: "TRIG IN", field: "jack.j3.function", default: 6 },
-  { id: "cv.in",   panel: "CV In",   short: "CV IN",   field: "jack.j4.function", default: 15 },
-  { id: "trig.1",  panel: "Trig 1",  short: "TRIG 1",  field: "jack.j5.function", default: 9 },
-  { id: "env.1",   panel: "Env 1",   short: "ENV 1",   field: "jack.j6.function", default: 7 },
-  { id: "trig.2",  panel: "Trig 2",  short: "TRIG 2",  field: "jack.j7.function", default: 11 },
-  { id: "env.2",   panel: "Env 2",   short: "ENV 2",   field: "jack.j8.function", default: 13 },
+  { id: "trig.in", panel: "Trig In", short: "TRIG IN", field: "jack.j3.function", socket: "CV1", default: 7 },
+  { id: "cv.in",   panel: "CV In",   short: "CV IN",   field: "jack.j4.function", socket: "CV2", default: 6 },
+  { id: "trig.1",  panel: "Trig 1",  short: "TRIG 1",  field: "jack.j5.function", socket: "CV3", default: 9 },
+  { id: "env.1",   panel: "Env 1",   short: "ENV 1",   field: "jack.j6.function", socket: "CV4", default: 8 },
+  { id: "trig.2",  panel: "Trig 2",  short: "TRIG 2",  field: "jack.j7.function", socket: "CV5", default: 10 },
+  { id: "env.2",   panel: "Env 2",   short: "ENV 2",   field: "jack.j8.function", socket: "CV6", default: 11 },
 ];
 const OUT_FOLLOWER = `Adds the output follower's envelope, pulses and contour to the routing knobs.`;
 
@@ -45853,11 +45854,11 @@ const BUTTONS = [
       flip Pitch or Stretch.</p>`,
     see: ["gestures:slice", "gestures:pingpong", "gestures:load"] },
   { l: "Page / Shift", kicker: "B3 · page group 2",
-    facts: [["Click", "Engine → Feedback & Mod → Routing, on release (Engine first)"],
+    facts: [["Click", "Engine → Routing → Feedback → Mod, on release (Engine first)"],
             ["Hold 0.1 s + turn", "Routing and Depth: control all"],
             ["Hold 0.1 s + nudge", "Other pages: Shift, snap any knob to its target and back"],
             ["+ B2, 0.5 s", "Load"], ["+ B1, 0.5 s", "Factory reset, all pages"]],
-    body: `<p>Steps through the Engine settings, Feedback & Mod and Routing pages, Engine settings first. Hold it on
+    body: `<p>Steps through the Engine settings, Feedback, Mod and Routing pages, Engine settings first. Hold it on
       Routing or Depth to move all six knobs at once; on the other pages, hold it for SHIFT, to snap knobs to their
       targets.</p>`,
     see: ["gestures:all", "gestures:snap", "gestures:load", "b1"] },
@@ -45866,8 +45867,9 @@ const BUTTONS = [
 /* JACK order: top row then bottom row, left to right. */
 const JACKS = [
   { l: "In L", kicker: "Jack · audio in",
-    body: `<p>Left input. The two channels are detected and sliced independently.</p>`,
-    see: ["j:5"] },
+    body: `<p>Left input. How the two channels are detected and sliced is set by
+      ${L("secondary:5", "Stereo Mode")}.</p>`,
+    see: ["j:5", "secondary:5"] },
   { l: "Trig In", kicker: "Jack · trigger in",
     facts: [["Fires", "Rising edge, ~+2 V"], ["Re-arms", "~+1 V"]],
     body: `<p>External slice trigger. Every rising edge is taken, even with auto-slicing
@@ -45884,7 +45886,7 @@ const JACKS = [
       own segment on every routing knob. ${JACK_ANY}</p>`,
     see: ["perf:2", "secondary:1", "j:3"] },
   { l: "Trig 2", kicker: "Jack · contour out",
-    facts: [["Range", "0 – 5 V, or 0 / 5 V pulses"], ["Default", "Input contour"],
+    facts: [["Range", "0 – 5 V, −5 – 5 V with Mod Fold up, or 0 / 5 V pulses"], ["Default", "Input contour"],
             ["Pip", "P4 shows the input contour"]],
     body: `<p>${JACK_OUTS}</p>
       <p>Output transients are a pulse on each transient the output follower keeps, with the
@@ -45913,7 +45915,7 @@ const JACKS = [
       own segment on every routing knob. ${JACK_ANY}</p>`,
     see: ["routing:0", "secondary:0", "j:8"] },
   { l: "Env 2", kicker: "Jack · pulses out",
-    facts: [["Range", "0 – 5 V"], ["Default", "Input pulses"],
+    facts: [["Range", "0 – 5 V, −5 – 5 V with Mod Fold up"], ["Default", "Input pulses"],
             ["Pip", "P6 shows the input pulses"]],
     body: `<p>${JACK_OUTS}</p>
       <p>The output envelope is taken from the post-mix sum.</p>
@@ -45972,25 +45974,26 @@ const VIEWS = {
           ${L("perf:4", "Quality")} stretches them further.</p>`,
         see: ["perf:4", "secondary:1"] },
       { l: "Quality", ring: sweep(1.0, C.orange),
-        facts: [["Range", "ε 0.08 (crunchy) → 0.001, linear; the top 3 % plays the input itself"],
+        facts: [["Range", "Bottom half: ε 0.08 (crunchy) → 0.001, linear. Top half: ε 0.001 mixed with the input itself; the top 3 % plays only that"],
                 ["Default", "The top: the input itself"], ["Pip", "Mirrors Env 1; red on input clip"]],
         body: `<p>An extremum is only stored as a keyframe if its value differs enough from the
           previous keyframe. Quality sets how much is enough. CW keeps nearly every extremum;
           CCW keeps fewer, making the representation sparser and, in turn, crunchier and more
           lo-fi.</p>
           <p>The last 3 % of the turn is different: there the heads play the input's own audio
-          instead of the keyframes, which still decide where and when they splice. Crossing into
-          it or out of it crossfades the two once, over 20 ms. It reaches back 75 seconds; a
-          ${L("perf:1", "freeze")} older than that plays from the keyframes. Drive and Character
-          don't touch it: it is the input untouched. Only the knob itself goes in there; modulation
-          on Quality stops just short of it.</p>
+          instead of the keyframes, which still decide where and when they splice. Across the rest of
+          the top half of the knob, both play, mixed: the keyframes stay at their finest setting and
+          the input's own audio fades in as the knob goes up. The bottom half of the knob covers the
+          whole range of keyframe settings. It reaches back 75 seconds; a ${L("perf:1", "freeze")} older than that plays from
+          the keyframes. Drive and Character don't touch the input's own audio. Modulation on Quality
+          moves through the mix the same way the knob does.</p>
           <p>Fewer keyframes also means a longer buffer and longer ${L("perf:1", "freeze")} times.</p>`,
         see: ["perf:3", "perf:1", "depth:4"] },
       { l: "Feedback", ring: sweep(0.0, C.orange),
         facts: [["Range", "Loop gain 0 – 2"], ["Unity", "At noon"],
                 ["Default", "Off"], ["Pip", "Mirrors Env 2"]],
         body: `<p>The output is fed back into the input, through a saturator and a tunable
-          ${L("diffusion:1", "state-variable bandpass")}
+          ${L("diffusion:4", "state-variable bandpass")}
           on the way, and the ${L("diffusion:0", "adaptive comb")} if it is on. Past noon the loop holds
           itself up and builds; to tame it, patch a follower onto Feedback as a mod source.</p>
           <p>Feedback only bites near <em>now</em>: right after a slice, while the read head is
@@ -45998,7 +46001,7 @@ const VIEWS = {
           feedback has. The tap sits before the mix, so turning
           ${L("secondary:4", "Mix")} down doesn't
           starve the loop.</p>`,
-        see: ["diffusion:1", "routing:5", "perf:2"] },
+        see: ["diffusion:4", "routing:5", "perf:2"] },
     ],
   },
 
@@ -46047,30 +46050,36 @@ const VIEWS = {
   },
 
   routing: {
-    name: "Routing", hue: C.blue, group: "B3 · page 3 of 3",
+    name: "Routing", hue: C.red, group: "B3 · page 2 of 4",
     panel: ["PITCH MOD SOURCE", "STRETCH MOD SOURCE", "THRESH MOD SOURCE", "GRAIN MOD SOURCE",
             "QUALITY MOD SOURCE", "FEEDBACK MOD SOURCE"],
     caption: "Routing page · factory (all TKEO)",
-    buttons: [C.blue, C.blue, C.blue],
-    legend: [[C.orange, "TKEO"], [C.magenta, "pulses"], [C.lime, "contour"], [C.white, "CV in"]],
+    buttons: [C.red, C.red, C.red],
+    legend: [[C.red, "TKEO"], [C.orange, "pulses"], [C.lime, "contour"], [C.white, "CV in"]],
     overview: `<p>Each potentiometer is divided into equal colored segments that set which
       source that control's modulation comes from. Out of the box there are four, in this order around the knob:</p>
       <div class="legend" style="flex-direction:column">
-        <span><i style="color:${C.orange};background:${C.orange}"></i>Orange · TKEO, the input envelope follower</span>
-        <span><i style="color:${C.magenta};background:${C.magenta}"></i>Magenta · the input's pulses</span>
+        <span><i style="color:${C.red};background:${C.red}"></i>Red · TKEO, the input envelope follower</span>
+        <span><i style="color:${C.orange};background:${C.orange}"></i>Orange · the input's pulses</span>
         <span><i style="color:${C.lime};background:${C.lime}"></i>Lime · the input's contour</span>
         <span><i style="color:${C.white};background:${C.white}"></i>White · external CV input</span>
       </div>
-      <p>The options add more segments after those, in this order, and the four squeeze up to make room:</p>
+      <p>The options add more segments, and the others squeeze up to make room. With the output follower on,
+      its three come after the contour:</p>
       <div class="legend" style="flex-direction:column">
-        <span><i style="color:${C.blue};background:${C.blue}"></i>Blue · the output follower's TKEO (with the output follower on)</span>
-        <span><i style="color:${C.cyan};background:${C.cyan}"></i>Cyan · the output's pulses (with the output follower on)</span>
-        <span><i style="color:${C.lavender};background:${C.lavender}"></i>Lavender · the output's contour (with the output follower on)</span>
-        <span><i style="color:${C.violet};background:${C.violet}"></i>Purple · CV 2, the Trig 1 jack as a routing source</span>
-        <span><i style="color:${C.green};background:${C.green}"></i>Green · CV 3, the Env 1 jack as a routing source</span>
-        <span><i style="color:${C.teal};background:${C.teal}"></i>Teal · the Trig In jack as a routing source</span>
-        <span><i style="color:${C.yellow};background:${C.yellow}"></i>Yellow · the Trig 2 jack as a routing source</span>
-        <span><i style="color:${C.ice};background:${C.ice}"></i>Ice · the Env 2 jack as a routing source</span>
+        <span><i style="color:${C.blue};background:${C.blue}"></i>Blue · the output follower's TKEO</span>
+        <span><i style="color:${C.cyan};background:${C.cyan}"></i>Cyan · the output's pulses</span>
+        <span><i style="color:${C.lavender};background:${C.lavender}"></i>Lavender · the output's contour</span>
+      </div>
+      <p>Each jack set to Routing source comes after those, in the order of the jacks on the panel, top row
+      then bottom row:</p>
+      <div class="legend" style="flex-direction:column">
+        <span><i style="color:${C.teal};background:${C.teal}"></i>Teal · the Trig In jack</span>
+        <span><i style="color:${C.violet};background:${C.violet}"></i>Purple · CV 2, the Trig 1 jack</span>
+        <span><i style="color:${C.yellow};background:${C.yellow}"></i>Yellow · the Trig 2 jack</span>
+        <span><i style="color:${C.white};background:${C.white}"></i>White · the CV In jack, the external CV input above</span>
+        <span><i style="color:${C.green};background:${C.green}"></i>Green · CV 3, the Env 1 jack</span>
+        <span><i style="color:${C.ice};background:${C.ice}"></i>Ice · the Env 2 jack</span>
       </div>
       <p>The selected segment glows with its source's live level, so you can see whether
       anything is arriving. The default is the input follower; how hard each source
@@ -46081,7 +46090,7 @@ const VIEWS = {
       <p>${JACK_ASSIGN}</p>`,
     knobs: ["Pitch", "Stretch", "Threshold", "Grain Size", "Quality", "Feedback"].map((t, i) => ({
       l: `${t === "Threshold" ? "Thresh." : t} Mod Source`, ring: zones(0),   /* fits the programmer */
-      facts: [["Zones", "TKEO · Pulses · Contour · CV In, + the output follower's three, + each jack set to Routing source"],
+      facts: [["Zones", "TKEO · Pulses · Contour, + the output follower's three, + each jack set to Routing source (CV In out of the box)"],
               ["Default", "TKEO"]],
       body: `<p>Modulation source for ${L(`perf:${i}`, t)}.</p>` + [
         `<p>Pitch is bipolar, so the bipolar CV In can sweep it through noon in both directions.</p>`,
@@ -46096,8 +46105,8 @@ const VIEWS = {
   },
 
   secondary: {
-    name: "Engine settings", hue: C.teal, group: "B3 · page 1 of 3",
-    panel: ["SMOOTHING", "FADE", "DRIVE", "CHARACTER", "MIX", ""],
+    name: "Engine settings", hue: C.teal, group: "B3 · page 1 of 4",
+    panel: ["SMOOTHING", "FADE", "DRIVE", "CHARACTER", "MIX", "STEREO MODE"],
     caption: "Engine settings · defaults",
     buttons: [C.teal, C.teal, C.teal],
     legend: [[C.teal, "value"]],
@@ -46141,40 +46150,94 @@ const VIEWS = {
         facts: [["Range", "Dry → wet"], ["Default", "Full wet"]],
         body: `<p>Dry/wet blend at the outputs. Full wet is classic Capicola.</p>`,
         see: ["secondary:1", "perf:5"] },
-      { l: "", ring: sweep(0.0, C.teal), facts: [],
-        body: `<p>Unused: Feedback Tone moved to the ${L("diffusion:1", "Feedback & Mod page")}.</p>`, see: ["diffusion:1"] },
+      { l: "Stereo Mode", ring: sweep(0.0, C.teal),
+        facts: [["Range", "Linked → Locked → Mid/Side → Mono"], ["Default", "Linked"]],
+        body: `<p>Sets how the left and right channels are sliced and processed. The knob has four equal
+          zones.</p>
+          <ul>
+          <li><strong>Linked:</strong> each channel detects its own transients. A transient on both
+            channels slices both at the same time. A transient on one channel slices only that channel.</li>
+          <li><strong>Locked:</strong> a transient on either channel slices both channels.</li>
+          <li><strong>Mid/Side:</strong> the input is converted to mid and side, each is processed on its
+            own, and the result is converted back to left and right. Slices are locked.</li>
+          <li><strong>Mono:</strong> the left and right inputs are summed, and the same signal is sent to
+            both outputs.</li>
+          </ul>
+          <p>Moving between Locked and Mid/Side triggers a slice.</p>`,
+        see: [] },
     ],
   },
 
   diffusion: {
-    name: "Feedback & Mod", hue: C.indigo, group: "B3 · page 2 of 3 (experimental)",
-    panel: ["COMB SIZE", "FEEDBACK TONE", "PULSE WIDTH", "MOD FOLD", "MOD DELAY", ""],
-    caption: "Feedback & Mod · defaults",
-    buttons: [C.indigo, C.indigo, C.indigo],
-    legend: [[C.indigo, "value"]],
+    name: "Feedback", hue: C.lilac, group: "B3 · page 3 of 4 (experimental)",
+    panel: ["COMB SIZE", "COMB MOD TARGET", "COMB SPREAD", "COMB MOD DEPTH", "FEEDBACK TONE", "COMB MOD SOURCE"],
+    caption: "Feedback page · defaults",
+    buttons: [C.lilac, C.lilac, C.lilac],
+    legend: [[C.lilac, "value"]],
     overview: `<p>An adaptive comb inside the ${L("perf:5", "feedback loop")}, after its
-      ${L("diffusion:1", "bandpass")}: the feedback comes back from taps a length L behind it, so it
+      ${L("diffusion:4", "bandpass")}: the feedback comes back from taps a length L behind it, so it
       repeats every L. L comes from the sound itself, from the keyframes: from one period of what is
-      playing up to the grain's length. P3 sets the width of the pulse outputs, P4 folds the hits behind the contour
-      and pulse outputs, P5 delays them. P6 is unused.</p>`,
+      playing up to the grain's length. P1 sets that length and P3 spreads the comb's taps inside it. P5 tunes the bandpass.</p>
+      <p>P2, P4 and P6 modulate the three left knobs. P2 picks which one, or all three, P6 picks
+      the source and P4 sets how much.</p>`,
     knobs: [
-      { l: "Comb Size", ring: sweep(0.0, C.indigo),
+      { l: "Comb Size", ring: sweep(0.0, C.lilac),
         facts: [["Range", "Off → one period → the grain"], ["Default", "Off"]],
         body: `<p>Fully down, the comb is off and the feedback is exactly as it is without one.
           Just above, the comb comes in with L at one period of the material (a pitched comb that
           follows its tone); turning it up stretches L towards the grain's length, set by
           ${L("perf:3", "Grain Size")} (repeats at the grain's rate). L follows the material as
           it changes, gliding rather than jumping. A length past about 170 ms is halved until it
-          fits, keeping its rhythm. As L grows, the comb's eight taps spread out from L to
-          irregular shares of it (golden-ratio steps, so they never line up into a shorter comb): a clean
-          ring turns into a cloud of repeats. It only acts while ${L("perf:5", "Feedback")} is up.</p>`,
-        see: ["perf:5", "perf:3"] },
-      { l: "Feedback Tone", ring: sweep(0.29, C.indigo),
+          fits, keeping its rhythm. ${L("diffusion:2", "Comb Spread")} sets where the comb's eight taps
+          are inside L. It only acts while ${L("perf:5", "Feedback")} is up.</p>`,
+        see: ["perf:5", "perf:3", "diffusion:2"] },
+      { l: "Comb Mod Target", ring: sweep(0.0, C.lilac),
+        facts: [["Range", "Comb Size → Comb Spread → Feedback Tone → all three"], ["Default", "Comb Size"]],
+        body: `<p>Picks which of the three left knobs the page's modulation moves. The knob has four
+          equal zones. From fully down they are ${L("diffusion:0", "Comb Size")},
+          ${L("diffusion:2", "Comb Spread")}, ${L("diffusion:4", "Feedback Tone")}, then all three at
+          once, which is the white zone. Between the middle of one zone and the middle of the next, the
+          knob crossfades between the two. The ring of a knob that is being moved shows it moving. On
+          Comb Size the modulation moves the comb's length by up to an octave either way. It does
+          nothing while ${L("diffusion:3", "Comb Mod Depth")} is at noon.</p>`,
+        see: ["diffusion:3", "diffusion:5"] },
+      { l: "Comb Spread", ring: sweep(0.0, C.lilac),
+        facts: [["Range", "Together → spread"], ["Default", "Together"]],
+        body: `<p>Sets where the comb's eight taps are. Fully down, all eight are at L, which gives one
+          clean comb. Turning it up moves them to irregular shares of L (golden-ratio steps, so they
+          never line up into a shorter comb), which turns the clean ring into a cloud of repeats. It
+          only acts while ${L("diffusion:0", "Comb Size")} and ${L("perf:5", "Feedback")} are up.</p>`,
+        see: ["diffusion:0", "perf:5"] },
+      { l: "Comb Mod Depth", ring: bipolar(0.0, C.pink, C.orange),
+        facts: [["Range", "−1 … +1"], ["Default", "Noon (off)"]],
+        body: `<p>How much the source picked on ${L("diffusion:5", "Comb Mod Source")} moves the knob
+          picked on ${L("diffusion:1", "Comb Mod Target")}. Noon is off. Turning it right adds the source and turning it left subtracts it.</p>`,
+        see: ["diffusion:1", "diffusion:5"] },
+      { l: "Feedback Tone", ring: sweep(0.29, C.lilac),
         facts: [["Range", "100 Hz – 21.6 kHz, exponential"], ["Default", "≈ 480 Hz"]],
         body: `<p>Centre of the bandpass inside the ${L("perf:5", "feedback loop")}. It sets the tonality of
           whatever the loop regenerates.</p>`,
         see: ["perf:5"] },
-      { l: "Pulse Width", ring: sweep(0.19, C.indigo),
+      { l: "Comb Mod Source", ring: zones(0),
+        facts: [["Default", "TKEO"]],
+        body: `<p>Picks the source of this page's modulation. It is the same wheel of sources as on the
+          ${L("routing:", "Routing")} page, with the same colored segments.</p>`,
+        see: ["routing:", "diffusion:3"] },
+    ],
+  },
+
+  modpage: {
+    name: "Mod", hue: C.lime, group: "B3 · page 4 of 4 (experimental)",
+    panel: ["PULSE WIDTH", "MOD TARGET", "MOD FOLD", "TARGET MOD DEPTH", "MOD DELAY", "TARGET MOD SOURCE"],
+    caption: "Mod page · defaults",
+    buttons: [C.lime, C.lime, C.lime],
+    legend: [[C.lime, "value"]],
+    overview: `<p>Settings for the contour and pulse outputs. P1 sets the width of the pulses, P3 folds
+      the hits behind both outputs, and P5 delays them.</p>
+      <p>P2, P4 and P6 modulate those three settings. P2 picks which one, or all three, P6 picks the
+      source and P4 sets how much.</p>`,
+    knobs: [
+      { l: "Pulse Width", ring: sweep(0.19, C.lime),
         facts: [["Range", "25 ms – 1 s, exponential"], ["Default", "50 ms"]],
         body: `<p>The width of the pulses on the pulse outputs: a Gaussian on every hit, as tall as the
           hit is strong. Each input pulse peaks on its hit as you hear it and starts from nothing when the
@@ -46182,20 +46245,39 @@ const VIEWS = {
           thicken the decays. Output pulses start at their peak. Turning it reshapes the pulses in flight
           smoothly.</p>`,
         see: ["secondary:1"] },
-      { l: "Mod Fold", ring: sweep(0.0, C.indigo),
+      { l: "Mod Target", ring: sweep(0.375, C.lime),
+        facts: [["Range", "Pulse Width → Mod Fold → Mod Delay → all three"], ["Default", "Mod Fold"]],
+        body: `<p>Picks which of the three left knobs the page's modulation moves. The knob has four
+          equal zones. From fully down they are ${L("modpage:0", "Pulse Width")},
+          ${L("modpage:2", "Mod Fold")}, ${L("modpage:4", "Mod Delay")}, then all three at once, which
+          is the white zone. Between the middle of one zone and the middle of the next, the knob
+          crossfades between the two. The ring of a knob that is being moved shows it moving. It does
+          nothing while ${L("modpage:3", "Target Mod Depth")} is at noon.</p>`,
+        see: ["modpage:3", "modpage:5"] },
+      { l: "Mod Fold", ring: sweep(0.0, C.lime),
         facts: [["Range", "None → four folds"], ["Default", "None"]],
         body: `<p>Folds each hit's strength through a sine before the contour and pulse outputs draw
           it. Turned up, loud hits fold back down and past zero while quieter ones rise, so the accents
           of both reorder together; a negative strength makes the contour go below zero and its pulse
           dip. It works on each hit's strength, never on the signal, so it adds no aliasing.</p>`,
-        see: ["diffusion:2"] },
-      { l: "Mod Delay", ring: sweep(0.0, C.indigo),
+        see: ["modpage:0"] },
+      { l: "Target Mod Depth", ring: bipolar(0.0, C.pink, C.orange),
+        facts: [["Range", "−1 … +1"], ["Default", "Noon (off)"]],
+        body: `<p>How much the source picked on ${L("modpage:5", "Target Mod Source")} moves the setting
+          picked on ${L("modpage:1", "Mod Target")}. Noon is off. Turning it right adds the source and
+          turning it left subtracts it.</p>`,
+        see: ["modpage:1", "modpage:5"] },
+      { l: "Mod Delay", ring: sweep(0.0, C.lime),
         facts: [["Range", "0 – 500 ms, linear"], ["Default", "0"]],
         body: `<p>Moves the contour and pulse outputs later than the hits that make them, for
           off-beat and swung modulation. A delayed pulse also knows its hit sooner, so it has room to
           rise as slowly as it falls.</p>`,
-        see: ["diffusion:2", "diffusion:3"] },
-      { l: "", ring: sweep(0.0, C.indigo), facts: [], body: `<p>Unused.</p>`, see: [] },
+        see: ["modpage:0", "modpage:2"] },
+      { l: "Target Mod Source", ring: zones(0),
+        facts: [["Default", "TKEO"]],
+        body: `<p>Picks the source of this page's modulation. It is the same wheel of sources as on the
+          ${L("routing:", "Routing")} page, with the same colored segments.</p>`,
+        see: ["routing:", "modpage:3"] },
     ],
   },
 
@@ -46220,7 +46302,7 @@ const VIEWS = {
       </ul>`,
     items: [
       { id: "reset", l: "Factory Reset", lit: { b: [0, 2] },
-        facts: [["Gesture", "Hold B1 + B3 for 0.5 s"], ["Affects", "All five knob pages"],
+        facts: [["Gesture", "Hold B1 + B3 for 0.5 s"], ["Affects", "All six knob pages"],
                 ["Confirms", "Three white flashes"]],
         body: `<p>Every knob page returns to its factory defaults, whichever page you're on. Your
           save is untouched. ${L("gestures:load", "<kbd>B2</kbd>+<kbd>B3</kbd>")} restores saved controls.</p>`,
@@ -46229,7 +46311,7 @@ const VIEWS = {
         facts: [["Gesture", "Hold B1 + B2 for 0.33 s"], ["Writes", "Slot 1, the boot slot"],
                 ["History", "The save it replaces joins slots 2–16; the oldest drops off"],
                 ["Confirms", "Three white flashes"]],
-        body: `<p>Saves Primary, Depth, Routing, Engine settings, Feedback &amp; Mod and Options as the
+        body: `<p>Saves Primary, Depth, Routing, Engine settings, Feedback, Mod and Options as the
           boot state. Three white flashes confirm a successful
           save; if saving fails, there is no confirmation and the previous boot preset is kept.</p>
           <p>${HISTORY}</p>`,
@@ -46273,6 +46355,8 @@ const VIEWS = {
           a knob is <strong>decoupled</strong> until the pot sweeps through the stored value.
           The ring dims and shows a pip there. Once the pot passes the pip, it catches and
           tracks. Nothing ever jumps.</p>
+          <p>A knob that is being modulated also shows a pip. Its ring shows the modulated value, and the
+          pip stays at the knob's own value for as long as the modulation is on.</p>
           <p>On the Routing page catch is per zone: entering the stored zone is enough.</p>`,
         see: ["gestures:load", "gestures:pingpong"] },
       { id: "slice", l: "Slicing", lit: { b: [1], j: [1, 2] },
@@ -46346,9 +46430,10 @@ function knobDisplay([cx, cy], spec) {
     else if (f < -0.005) s += ringArc(cx, cy, 0.5 + f, 0.5, spec.n);
     else s += ringArc(cx, cy, 0.495, 0.505, C.center, RING_W, false);
   } else if (spec.t === "zones") {
-    /* The firmware's wheel (Sources()): TKEO, pulses, contour, CV In, + CV 2 / CV 3 with Trig 1 and Env 1 as routing sources; the
-     * arc split evenly among them (border LEDs blend on the unit). */
-    const zc = [C.orange, C.magenta, C.lime, C.white].concat(state.jacksIn ? [C.violet, C.green] : []);
+    /* The firmware's wheel (Sources()): TKEO, pulses, contour, then the jacks set to Routing source in the panel's
+     * order, top row then bottom row: CV In out of the box; with Trig 1 and Env 1 as routing sources, CV 2, CV In,
+     * CV 3. The arc is split evenly among them (border LEDs blend on the unit). */
+    const zc = [C.red, C.orange, C.lime].concat(state.jacksIn ? [C.violet, C.white, C.green] : [C.white]);
     zc.forEach((c, z) => {
       const dim = z !== spec.sel;
       s += ringArc(cx, cy, z / zc.length + 0.006, (z + 1) / zc.length - 0.006,
@@ -46413,7 +46498,9 @@ function labelDisplay([cx, cy], name) {
  * Cross-links use "view:index", "b<n>" (1-based, as on the panel), "j:<i>",
  * or "gestures:<id>". */
 const state = { view: "perf", key: null, jacksIn: false };   /* factory: outputs */
-const VIEW_KEYS = Object.keys(VIEWS);
+/* The pages in the order the buttons step through them (B1's two, then B3's four), then the rest. */
+const PAGE_ORDER = ["perf", "depth", "secondary", "routing", "diffusion", "modpage"];
+const VIEW_KEYS = PAGE_ORDER.concat(Object.keys(VIEWS).filter(k => !PAGE_ORDER.includes(k)));
 
 function entityFor(view, key) {
   const v = VIEWS[view];
