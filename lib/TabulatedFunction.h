@@ -35,6 +35,25 @@ public:
         invPeriod_ = T(1) / period_;
     }
 
+    /* Tabulates `function` over [min, max] straight into this table. Shapers::Init used to build each table as a
+     * local and copy it in, two 4 KB copies on the stack per table and 17 KB deep from main(), past the end of
+     * the firmware's stack (the DTCM's remainder, 16 KB) and into the variables below it. */
+    template <typename Func>
+    void Fill(Func function, T min, T max)
+    {
+        const T increment = (max - min) / static_cast<T>(n - 1);
+        T       val       = min;
+        for (auto& cell : table_) {
+            cell = function(val);
+            val += increment;
+        }
+        min_       = min;
+        max_       = max;
+        scale_     = static_cast<T>(n - 1) / (max - min);
+        period_    = (M == Mirror::None) ? (max - min) : (T(2) * max);
+        invPeriod_ = T(1) / period_;
+    }
+
     inline T operator()(T x) const
     {
         T input = x;

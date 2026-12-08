@@ -8,8 +8,11 @@
  *   P2 Stretch    bipolar +-1x; freeze at noon, |u|^2.5 taper each side
  *   P3 Threshold  keep ratio 0..8 over the envelope average (90% = 4, top = mute)
  *   P4 Grain Size 32 .. 4096 keyframes
- *   P5 Quality    analyzer ε 0.08 (crunchy) .. 0.001 (max)
- *   P6 Feedback   0 .. 1.5 — wet → sinc sat → SVF bandpass → back into the recorder
+ *   P5 Quality    analyzer ε 0.08 (crunchy) .. 0.001 (max); its top 3 % plays the input's PCM, unshaped (the
+ *                 keyframes still steer the heads), crossfaded once, over 20 ms, as the knob crosses (its
+ *                 modulation stops short of the boundary)
+ *   P6 Feedback   0 .. 1.5 stored, loop gain x4/3 (noon 1, top 2) — wet → sinc sat → SVF bandpass → the
+ *                 comb → back into the recorder
  *
  * Buttons (panel-final): B1 = PAGE, B2 = SLICE, B3 = PAGE.
  *
@@ -18,26 +21,35 @@
  * B2 flashes OFF on a trigger.
  *
  *   B1  perf (orange) → mod depth (pink)
- *   B3  CV routing (blue) → secondary settings (teal)
+ *   B3  engine settings (teal, the "secondary" page in code) → mod routing (white) → Feedback (lilac, the
+ *       "diffusion" page in code) → Mod (lime); engine settings first from boot
  *
  * Pressing the other group's button jumps to that group's remembered page; the
  * next press of the same button advances within the group.
  *
- *   Depth:     pot i = bipolar depth (−1..+1) for pot i's modulation.
- *   Routing:   pot i = 3-zone source selector — input follower (orange, default)
- *              / output follower (blue) / CV IN (white), and CV 2 (purple) /
- *              CV 3 (green) with Trig 1 / Env 1 flipped; zone-granular catch.
- *   Secondary: envelope smoothing, fade time, keyframe drive, drive
- *              character, MIX dry/wet, feedback bandpass — each with its own
- *              pot-catch.
+ *   Depth:     pot i = bipolar depth (−1..+1) for pot i's modulation; B2 held + a nudge zeroes it.
+ *   Routing:   pot i = the source wheel, scaled to the setup (Sources): TKEO (red, default) / PULS (orange) /
+ *              CONT (lime) / CV IN (white); with the output follower among the mods its TKEO (blue) / PULS
+ *              (cyan) / CONT (lavender); then each other jack set to Routing source: Trig 1 = CV 2 (purple), Env 1 =
+ *              CV 3 (green), Trig In (teal), Trig 2 (yellow), Env 2 (ice).
+ *              Zone-granular catch; each pot stores its source id.
+ *   Engine:    envelope smoothing, fade time, keyframe drive, drive character, MIX dry/wet; P6 free (the feedback
+ *              bandpass is turned and saved on the Feedback page).
  *
- * Routing zones and secondary norms both ride the preset store.
+ *   Feedback:  the left column the feedback's: P1 the comb's size (0 = off .. a keyframe period .. the grain),
+ *              P3 its taps' spread, P5 the feedback bandpass; the right column the page's modulation: P2 what it
+ *              moves (P1 → P3 → P5 → all three), P4 its depth (bipolar, noon = off, drawn as a Depth knob), P6
+ *              its source, the same wheel as Routing's. A modulated knob's ring moves with it.
+ *   Mod:       the same way round: the left column P1 PULS's width, P3 the hits' fold (CONT and PULS), P5 their
+ *              delay; the right column P2 the target, P4 the depth, P6 the source.
+ *
+ * Routing zones and every settings page's values ride the preset store.
  *
  * Each button pair is one state move, confirmed with a triple white flash:
- *   B1+B2 held 0.33 s  save everything as the boot state (QSPI slot 0); the save
+ *   B1+B2 held 0.33 s  save persisted controls as the boot state (QSPI slot 0); the save
  *                      it replaces moves into the history (slots 1..15)
  *   B2+B3 held 0.5 s   load it back (nothing happens if the slot is empty)
- *   B1+B3 held 0.5 s   factory defaults on ALL four pages; the save is untouched
+ *   B1+B3 held 0.5 s   factory defaults on all five knob pages; the save is untouched
  * A chord has to form inside the hold window of B2/B3, or that button is already
  * a hold.
  *
@@ -55,14 +67,14 @@
  * doesn't page on release.
  *
  *
- * Panel jacks (2×5, panel-final names, code indices in parens):
- *   INL   TRIG IN (cv[0])   TRIG 1·slice (jacks[2])   TRIG 2·out-event (jacks[4])   OUTL
- *   INR   CV IN   (cv[1])   ENV 1·in-env   (jacks[3])   ENV 2·out-env   (jacks[5])   OUTR
- * TRIG IN = external slice trigger (rising edge, always accepted). CV IN = the
- * single external mod CV (eurorack-bipolar). Trig outs are 10 ms 0/5 V pulses,
- * one per event, never closer than the detector's 150 ms hold-off; envelopes
- * are 0..1 → 0..5 V. Same physical channels as the old CV1..CV6 map — only the
- * roles/names changed.
+ * Panel jacks (2×5, panel-final names, cv_jacks index in parens), with what each does out of the box:
+ *   INL   TRIG IN (0) slice   TRIG 1 (2) slice triggers   TRIG 2 (4) CONT   OUTL
+ *   INR   CV IN   (1) wheel   ENV 1  (3) TKEO             ENV 2  (5) PULS   OUTR
+ * Each of the six is assigned its own function in the Options (jack_routing.h): a CV
+ * straight to a knob, a slice trigger in (rising edge, always accepted), an output, or
+ * a routing-wheel source (eurorack-bipolar). Trig outs are 10 ms 0/5 V pulses, with a
+ * 23 ms detector hold-off for automatic events; envelopes, contours and pulses are
+ * 0..1 → 0..5 V.
  *
  * Fade (= latency = retrigger floor) is the secondary page's P2, boot 20 ms.
  * The SDK's ControlLoop owns polling, pot-catch (Pager), CV dispatch, and ring
@@ -85,9 +97,19 @@
 #include "alchemy/surface/virtual_knob.h"
 
 #include "hardware.h"
+#include "host_controls.h"
+#include "control_state.h"
+#include "control_values.h"
+#include "preset_history.h"
 #include "git_stamp.h"                   /* CAPICOLA_GIT_HASH, per build */
 #include "jack_routing.h"                /* which signal drives which CV jack */
+#include "capicola_manual_text.h"        /* knob names — generated from docs/manual.html */
 #include "audio_engine.h"
+#include "mod_swap.h"
+#ifdef CAPICOLA_BENCH_LOG
+#include "AdaptiveComb.h"                 /* (the boot micro benchmark) */
+#include "Shapers.h"
+#endif
 
 using namespace alchemy;
 
@@ -100,16 +122,19 @@ using SerialLog = daisy::Logger<daisy::LOGGER_EXTERNAL>;
 
 /* ── Palette ─────────────────────────────────────────────────────────── */
 
-static constexpr LedPanel::Rgb kBlue   = {30, 110, 255};   // routing page / out-follower
+static constexpr LedPanel::Rgb kBlue   = {30, 110, 255};   // reverse / out-follower
 static constexpr LedPanel::Rgb kIce    = {150, 210, 255};  // perf bipolar negative
 static constexpr LedPanel::Rgb kOrange = {255, 110, 15};   // perf page / in-follower
-static constexpr LedPanel::Rgb kViolet = {160, 40, 255};   // CV 2 — the Trig 1 jack as an input
+static constexpr LedPanel::Rgb kViolet = {160, 40, 255};   // CV 2 — the Trig 1 jack as a routing source
 static constexpr LedPanel::Rgb kCenter = {90, 90, 90};     // bipolar zero
 static constexpr LedPanel::Rgb kWhite  = {255, 255, 255};
 static constexpr LedPanel::Rgb kPink   = {255, 60, 150};   // depth page / positive depth
 static constexpr LedPanel::Rgb kTeal   = {0, 220, 200};    // secondary page
-static constexpr LedPanel::Rgb kGreen  = {20, 255, 40};    // CV 3 — the Env 1 jack as an input
+static constexpr LedPanel::Rgb kLilac  = {160, 80, 255};   // feedback page
+static constexpr LedPanel::Rgb kLime   = {140, 240, 40};   // mod page / CONT
+static constexpr LedPanel::Rgb kGreen  = {20, 255, 40};    // CV 3 — the Env 1 jack as a routing source
 static constexpr LedPanel::Rgb kCvWhite = {255, 225, 190}; // CV IN — warm, a full-RGB white reads blue
+static constexpr LedPanel::Rgb kRed    = {255, 32, 26};    // routing page / TKEO as a routing source: a brick red, a little toward pink
 
 /* Mode color: worn by all three buttons, one hue per page. Activity flashes OFF.
  * B1 pages are warm, B3 pages cool. */
@@ -120,11 +145,23 @@ static constexpr LedPanel::Rgb kPageButton[2] = {
 
 static constexpr uint8_t kB3Routing   = 0;
 static constexpr uint8_t kB3Secondary = 1;
+static constexpr uint8_t kB3Diffusion = 2;   // the Feedback page
+static constexpr uint8_t kB3Mod       = 3;
 
-static constexpr LedPanel::Rgb kB3PageButton[2] = {
-    kBlue,             // B3 page 0 — CV routing
+static constexpr LedPanel::Rgb kB3PageButton[4] = {
+    kRed,              // B3 page 0 — CV routing: its first source's red (heavylight, 2026-12-06)
     kTeal,             // B3 page 1 — secondary settings
+    kLilac,            // B3 page 2 — feedback
+    kLime,             // B3 page 3 — mod
 };
+
+/* B3's rotation: secondary → routing → feedback (the diffusion slot) → mod → secondary (heavylight, 2026-12-06;
+ * the feedback page only where the build has the comb). Indexed by page: routing, secondary, feedback, mod. */
+#ifdef CAPICOLA_FB_DIFFUSER
+static constexpr uint8_t kB3Next[4] = {kB3Diffusion, kB3Routing, kB3Mod, kB3Secondary};
+#else
+static constexpr uint8_t kB3Next[4] = {kB3Mod, kB3Routing, kB3Secondary, kB3Secondary};
+#endif
 
 
 /* Trigger outs. The jack gets a standard Eurorack trigger; the pip is held
@@ -138,12 +175,11 @@ static constexpr uint32_t kTrigLedMs   = 60;
  * A pulse is never retriggered while it is high: L and R punch off their own
  * detectors, so one stereo hit can straddle two audio blocks, and the second
  * edge belongs to the pulse already running rather than to a runt second
- * trigger. Consecutive events on one counter are >= 150 ms apart (the
- * detector's hold-off), so nothing musical is lost to that rule. */
+ * trigger. Each detector keeps events at least 23 ms apart. */
 class TrigOut
 {
   public:
-    /* Engine counter, sampled at 1 ms — far faster than the 150 ms hold-off, so
+    /* Engine counter, sampled at 1 ms — far faster than the 23 ms hold-off, so
      * an edge can never be missed between polls. */
     void Follow(uint32_t count, uint32_t t_ms)
     {
@@ -181,53 +217,154 @@ static TrigOut trig2;   // TRIG 2 — kept output-follower transients
 static AlchemyLabV2                 hw;
 static AlchemyLabAudio::AudioEngine engine;
 
-/* Trig 1 / Env 1 as CV inputs (CV 2, CV 3), and what Trig 2 / Env 2 carry
- * then (jack_routing.h). Options fields, so they ride presets; OnPoll applies
- * them to the jacks whenever they change, whoever changed them. */
-static jacks::Options jackOpts;
+/* The panel's strip, with a copy of what each LED was last set to: the panel can't be read back, and a pip that
+ * sits between two LEDs is mixed over what is already drawn on them (DrawPip). main() puts it under hw.leds. */
+class StripCopy : public ILedStrip
+{
+  public:
+    void SetPixel(uint16_t i, uint8_t r, uint8_t g, uint8_t b) override
+    {
+        if (i < kLedTotal) px[i] = {r, g, b};
+        hw.strip.SetPixel(i, r, g, b);
+    }
+    void     Clear() override         { std::memset(px, 0, sizeof(px)); hw.strip.Clear(); }
+    void     Show() override          { hw.strip.Show(); }
+    bool     Busy() const override    { return hw.strip.Busy(); }
+    uint16_t NumLeds() const override { return hw.strip.NumLeds(); }
+    LedPanel::Rgb At(uint16_t i) const { return i < kLedTotal ? px[i] : LedPanel::Rgb{0, 0, 0}; }
+
+  private:
+    LedPanel::Rgb px[kLedTotal] = {};
+};
+static StripCopy stripCopy;
+
+/* A pip at a knob position, 0..1 along the ring's arc. Between two LEDs it is shared by them, each mixed toward
+ * the pip's color by how near the position is, so it moves smoothly with the knob (heavylight, 2026-12-06).
+ * `level` fades the whole pip. Draw it after the ring it sits on. */
+static void DrawPip(uint8_t pot, float norm, LedPanel::Rgb color, float level = 1.0f)
+{
+    if (pot >= NUM_POTS || level <= 0.0f) return;
+    const float x = (norm < 0.0f ? 0.0f : norm > 1.0f ? 1.0f : norm) * 12.0f;
+    int i = (int)x;
+    if (i > 11) i = 11;
+    const float         f  = x - (float)i;
+    const LedPanel::Rgb c  = hw.leds.ScaleGlobal(color);
+    const uint16_t      at = hw.Layout().rings[pot].chain_start;
+    for (int k = 0; k < 2; k++)
+    {
+        const float w = level * (k ? f : 1.0f - f);
+        if (w <= 0.0f) continue;
+        const uint8_t off = hw.leds.RingOffsetForHour(pot, 7.5f + 0.75f * (float)(i + k));
+        hw.leds.SetRingByOffset(pot, off, LedPanel::Mix(stripCopy.At(at + off), c, w > 1.0f ? 1.0f : w));
+    }
+}
+
+
+/* What each of the six CV jacks does (jack_routing.h). Options fields, so they
+ * ride presets; OnPoll applies them to the jacks whenever they change, whoever
+ * changed them. */
+static jacks::Options      jackOpts;
+static jacks::OutputDriver jackOutputs;
+static jacks::SliceInputs  sliceInputs;
 
 /* ── Mod routing (replaces CvMatrix) ─────────────────────────────────────
- * Each perf pot picks its modulation source — input follower, output follower,
- * the CV IN jack, and with the jacks flipped, CV 2 and CV 3 — and takes its
- * bipolar depth from the depth view. A CvSource because two of the sources are
- * internal engine signals. */
+ * Each perf pot picks its modulation source — the followers' signals and every
+ * jack set to Wheel source — and takes its bipolar depth from the depth view,
+ * crossfading on a switch. A jack assigned straight to a knob adds on top, 5 V
+ * the knob's full range, no depth. A CvSource because most of the sources are
+ * internal engine signals. Two more destinations after the six pots: the
+ * Feedback page's and the Mod page's own modulation (their P5 depth, P6 source). */
 class ModRouter : public CvSource
 {
   public:
-    static constexpr uint8_t kSrcInEnv  = 0;
-    static constexpr uint8_t kSrcOutEnv = 1;
-    static constexpr uint8_t kSrcCv     = 2;   // panel CV IN (cv[1])
-    static constexpr uint8_t kSrcCv2    = 3;   // Trig 1 jack as input (cv[2])
-    static constexpr uint8_t kSrcCv3    = 4;   // Env 1 jack as input (cv[3])
-    static constexpr uint8_t kNumSrc    = 5;
+    /* Source ids, stored per pot in presets: append only (0..4 as 1.2 stored them). */
+    static constexpr uint8_t kSrcInEnv   = 0;   // TKEO: the input follower's envelope
+    static constexpr uint8_t kSrcOutEnv  = 1;   // the output follower's envelope
+    static constexpr uint8_t kSrcCv      = 2;   // the CV In jack (cv[1])
+    static constexpr uint8_t kSrcCv2     = 3;   // the Trig 1 jack (cv[2])
+    static constexpr uint8_t kSrcCv3     = 4;   // the Env 1 jack (cv[3])
+    static constexpr uint8_t kSrcInPuls  = 5;   // PULS from the input's hits
+    static constexpr uint8_t kSrcInCont  = 6;   // CONT from the input's hits
+    static constexpr uint8_t kSrcOutPuls = 7;   // PULS from the output follower's hits
+    static constexpr uint8_t kSrcOutCont = 8;   // CONT from the output follower's hits
+    static constexpr uint8_t kSrcTrigIn  = 9;   // the Trig In jack (cv[0])
+    static constexpr uint8_t kSrcTrig2   = 10;  // the Trig 2 jack (cv[4])
+    static constexpr uint8_t kSrcEnv2    = 11;  // the Env 2 jack (cv[5])
+    static constexpr uint8_t kNumSrc     = 12;
 
-    void SetDepth (uint8_t pot, float d)   { if (pot < NUM_POTS) depth[pot] = d; }
-    void SetSource(uint8_t pot, uint8_t s) { if (pot < NUM_POTS) src[pot]   = s; }
+    /* The source each jack is when it is set to Wheel source, J3..J8. */
+    static constexpr uint8_t kJackSrc[jacks::kNumJacks] = {kSrcTrigIn, kSrcCv, kSrcCv2, kSrcCv3, kSrcTrig2, kSrcEnv2};
+
+    static constexpr uint8_t kNumDest = NUM_POTS + 2;
+
+    void SetDepth (uint8_t dest, float d)   { if (dest < kNumDest) depth[dest] = d; }
+    void SetSource(uint8_t dest, uint8_t s) { if (dest < kNumDest) src[dest]   = s; }
 
     float DeltaAtPage(uint8_t page, uint8_t pot) const override
     {
         return (page == 0 && pot < NUM_POTS) ? delta[pot] : 0.0f;
     }
 
-    void Update(const float* cv, uint32_t) override
+    void Update(const float* cv, uint32_t t_ms) override
     {
-        sig[kSrcInEnv]  = engine.EnvNormIn();         // unipolar 0..1
-        sig[kSrcOutEnv] = engine.EnvNormOut();
-        sig[kSrcCv]     = (cv[1] - 0.5f) * 2.0f;      // bipolar ±1
-        sig[kSrcCv2]    = jackOpts.cvIn ? (cv[2] - 0.5f) * 2.0f : 0.0f;
-        sig[kSrcCv3]    = jackOpts.cvIn ? (cv[3] - 0.5f) * 2.0f : 0.0f;
-        for (uint8_t p = 0; p < NUM_POTS; p++)
-            delta[p] = depth[p] * sig[src[p] < kNumSrc ? src[p] : kSrcInEnv];
+        sig[kSrcInEnv]   = engine.EnvNormIn();      // unipolar 0..1
+        sig[kSrcOutEnv]  = engine.EnvNormOut();
+        sig[kSrcInPuls]  = engine.PulseIn();        // -1..1 (folded strengths go negative)
+        sig[kSrcInCont]  = engine.ContourIn();
+        sig[kSrcOutPuls] = engine.PulseOut();
+        sig[kSrcOutCont] = engine.ContourOut();
+        for (uint8_t j = 0; j < jacks::kNumJacks; j++)
+            sig[kJackSrc[j]] = (jacks::IsWheelSource(jacks::FunctionAt(jackOpts, j)) && jackOutputs.InputReady(j))
+                                   ? (cv[j] - 0.5f) * 2.0f : 0.0f;   // bipolar ±1
+        float volts[jacks::kNumJacks], direct[jacks::kNumDestinations];
+        jackOutputs.ReadInputs(hw, volts);
+        jacks::CvInputs(jackOpts, volts, direct);
+        for (uint8_t p = 0; p < kNumDest; p++)
+        {
+            delta[p] = swap[p].Out(src[p] < kNumSrc ? src[p] : kSrcInEnv, depth[p], sig, t_ms)
+                       + (p < NUM_POTS ? direct[p] : 0.0f);
+            /* The pip's level follows what the modulation moves, not the depth set (a Depth knob left a hair
+             * off noon is not modulation): up at once, held kPipHoldMs after the last movement that size, then
+             * faded, so it stays on between a source's hits and goes when the modulation stops. */
+            float a = (std::fabs(delta[p]) - kPipFrom) / (kPipFull - kPipFrom);
+            a = a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a;
+            if (a >= pip[p])                        { pip[p] = a; pipMs[p] = t_ms; }
+            else if (t_ms - pipMs[p] > kPipHoldMs)  { pip[p] -= kPipFade; if (pip[p] < a) pip[p] = a; }
+        }
     }
+
+    /* How much of its pip a modulated destination shows, 0..1: 0 when nothing is moving it. */
+    float PipLevel(uint8_t dest) const { return dest < kNumDest ? pip[dest] : 0.0f; }
+
+    /* A settings page's own modulation, depth x source: 0 the Feedback page's, 1 the Mod page's. */
+    float PageMod(uint8_t page) const { return (page < 2) ? delta[NUM_POTS + page] : 0.0f; }
 
     /* Live value of a source, for the routing rings and the pips. */
     float Signal(uint8_t s) const { return (s < kNumSrc) ? sig[s] : 0.0f; }
+    /* ... and how bright its zone is on a wheel, 0..1. A jack's signal is +-1 at +-10 V, so a 5 V signal is only
+     * half of it: on the wheel +-5 V is already full. */
+    float ZoneLevel(uint8_t s) const
+    {
+        const float a = std::fabs(Signal(s));
+        for (uint8_t j = 0; j < jacks::kNumJacks; j++)
+            if (kJackSrc[j] == s) return a > 0.5f ? 1.0f : 2.0f * a;
+        return a > 1.0f ? 1.0f : a;
+    }
 
   private:
     float   sig  [kNumSrc]  = {};
-    float   depth[NUM_POTS] = {};
-    uint8_t src  [NUM_POTS] = {};   // defaults to input follower
-    float   delta[NUM_POTS] = {};
+    float   depth[kNumDest] = {};
+    uint8_t src  [kNumDest] = {};   // defaults to input follower
+    float   delta[kNumDest] = {};
+    /* PipLevel: none below kPipFrom of the knob's range moved (a twentieth of the gap between two LEDs), all of
+     * it from kPipFull (a third of the gap). */
+    static constexpr float    kPipFrom   = 0.004f;
+    static constexpr float    kPipFull   = 0.028f;
+    static constexpr uint32_t kPipHoldMs = 1200;
+    static constexpr float    kPipFade   = 0.04f;   // a frame: about 0.4 s to dark
+    float    pip  [kNumDest] = {};
+    uint32_t pipMs[kNumDest] = {};
+    modswap::Swap swap[kNumDest];   // a source change crossfades (heavylight, 2026-11-02: the routing page played live)
 };
 
 static ModRouter modRouter;
@@ -355,7 +492,7 @@ static void DrawGestureRing(LedPanel& panel, uint8_t pot, const ArcGeometry& arc
     f.Emit(panel, pot, g.view);
 }
 
-VirtualKnob pitch = VirtualKnob(0, "Pitch")
+VirtualKnob pitch = VirtualKnob(0, manual_text::kPrimaryName[0])
     .Ident("perf.pitch")
     .Unit("x")
     .Linear(-kPitchMax, +kPitchMax)
@@ -378,9 +515,11 @@ static float PitchNormFor(float mag, bool rev)
     return rev ? (0.5f - 0.5f * a) : (0.5f + 0.5f * a);
 }
 
-VirtualKnob stretch = VirtualKnob(1, "Stretch")
+VirtualKnob stretch = VirtualKnob(1, manual_text::kPrimaryName[1])
     .Ident("perf.stretch")
     .Linear(0.0f, 1.0f)
+    /* Direction, not a percent: noon is freeze. */
+    .Disp("{\"kind\":\"bipolar\",\"neg\":\"Reverse\",\"pos\":\"Forward\",\"center\":\"Freeze\"}")
     .Ring(Custom(DrawGestureRing, &stretchG));  // gesture-aware bipolar arc
 
 /* Stretch taper, bipolar: a TRUE FREEZE at noon, realtime forward at the CW
@@ -406,17 +545,27 @@ static float StretchNormFor(float mag, bool rev)
     return rev ? (0.5f - 0.5f * a) : (0.5f + 0.5f * a);
 }
 
-VirtualKnob threshold = VirtualKnob(2, "Threshold")
+VirtualKnob threshold = VirtualKnob(2, manual_text::kPrimaryName[2])
     .Ident("perf.threshold")
     .Linear(0.0f, 1.0f)
     .Ring(Level(kOrange));
 
-VirtualKnob grainSize = VirtualKnob(3, "Grain Size")
+VirtualKnob grainSize = VirtualKnob(3, manual_text::kPrimaryName[3])
     .Ident("perf.grain")
     .Linear(32.f, 4096.f)
     .Ring(Level(kOrange));
 
-VirtualKnob quality = VirtualKnob(4, "Quality")
+/* Quality's top 3 % (heavylight, 2026-11-02): the heads read the input's PCM there, unshaped, and nothing else.
+ * Below it, down to kPcmFrom, the top half of the knob, the PCM and the keyframes both play, mixed: the PCM's
+ * share falls from all at kPcmTop to none at kPcmFrom (heavylight, 2026-12-06: by hand and under modulation alike;
+ * before, the top was a detent, never blended). The keyframes it is mixed with are the finest, ε 0.001: the
+ * bottom half of the knob is the whole of ε's range, 0.08 .. 0.001, and the top half holds it at 0.001
+ * (the knob's own map, linear 0.08 .. 0.001, is its travel: OnFrame makes ε from it). */
+static constexpr float kPcmTop  = 0.97f;
+static constexpr float kPcmFrom = 0.5f;
+static constexpr float kEpsLo   = 0.08f, kEpsHi = 0.001f;
+
+VirtualKnob quality = VirtualKnob(4, manual_text::kPrimaryName[4])
     .Ident("perf.quality")
     /* ε 0.08..0.001. 0.1 was a bit much at the CCW end and 0.03 was not
      * crunchy enough; 0.08 sits between them. */
@@ -426,7 +575,7 @@ VirtualKnob quality = VirtualKnob(4, "Quality")
     .Disp("{\"kind\":\"norm\"}")
     .Ring(Level(kOrange));
 
-VirtualKnob feedback = VirtualKnob(5, "Feedback")
+VirtualKnob feedback = VirtualKnob(5, manual_text::kPrimaryName[5])
     .Ident("perf.feedback")
     .Linear(0.f, 1.5f)
     .Ring(Level(kOrange, FillAnim::Pulse));
@@ -448,53 +597,94 @@ static void DrawDepthGlow(LedPanel& panel, uint8_t pot, const ArcGeometry&,
     }
 }
 
-VirtualKnob cvDepth1 = VirtualKnob(0, "P1 Depth")
+VirtualKnob cvDepth1 = VirtualKnob(0, manual_text::kDepthName[0])
     .Ident("depth.p1")
     .Linear(-1.f, +1.f).Ring(Bipolar(kPink, kOrange, kCenter)).Overdraw(DrawDepthGlow);
-VirtualKnob cvDepth2 = VirtualKnob(1, "P2 Depth")
+VirtualKnob cvDepth2 = VirtualKnob(1, manual_text::kDepthName[1])
     .Ident("depth.p2")
     .Linear(-1.f, +1.f).Ring(Bipolar(kPink, kOrange, kCenter)).Overdraw(DrawDepthGlow);
-VirtualKnob cvDepth3 = VirtualKnob(2, "P3 Depth")
+VirtualKnob cvDepth3 = VirtualKnob(2, manual_text::kDepthName[2])
     .Ident("depth.p3")
     .Linear(-1.f, +1.f).Ring(Bipolar(kPink, kOrange, kCenter)).Overdraw(DrawDepthGlow);
-VirtualKnob cvDepth4 = VirtualKnob(3, "P4 Depth")
+VirtualKnob cvDepth4 = VirtualKnob(3, manual_text::kDepthName[3])
     .Ident("depth.p4")
     .Linear(-1.f, +1.f).Ring(Bipolar(kPink, kOrange, kCenter)).Overdraw(DrawDepthGlow);
-VirtualKnob cvDepth5 = VirtualKnob(4, "P5 Depth")
+VirtualKnob cvDepth5 = VirtualKnob(4, manual_text::kDepthName[4])
     .Ident("depth.p5")
     .Linear(-1.f, +1.f).Ring(Bipolar(kPink, kOrange, kCenter)).Overdraw(DrawDepthGlow);
-VirtualKnob cvDepth6 = VirtualKnob(5, "P6 Depth")
+VirtualKnob cvDepth6 = VirtualKnob(5, manual_text::kDepthName[5])
     .Ident("depth.p6")
     .Linear(-1.f, +1.f).Ring(Bipolar(kPink, kOrange, kCenter)).Overdraw(DrawDepthGlow);
 
 /* ── Mod routing view (B3 page 0; not a pager page) ──────────────────────
- * Zone source selector per pot: input follower / output follower / CV IN, and
- * CV 2 / CV 3 when Trig 1 and Env 1 are flipped to inputs (CCW→CW). The ring
+ * Zone source selector per pot: the followers' signals and each jack set to
+ * Wheel source (CCW→CW). The ring
  * shows every zone in its color, the selected one lit by its source's live
  * level; the dim zones double as the position map. No catch pip — but catch
  * is zone-granular: a pot decouples on entry and re-locks the moment it sits
  * inside its stored zone. */
 
 static constexpr uint8_t kMaxSrcZones = ModRouter::kNumSrc;
-/* CCW → CW, alternating the most different hues so neighbours never blur
- * through the panel's diffusion. */
-static constexpr LedPanel::Rgb kSrcColors[kMaxSrcZones] = {kOrange, kBlue,
-                                                           kCvWhite, kViolet,
-                                                           kGreen};
-
-/* Three zones, or five with the jacks flipped to inputs. */
-static uint8_t NumZones() { return jackOpts.cvIn ? kMaxSrcZones : 3; }
-
-static int ZoneOf(float v)
+/* The routing wheel scales with the setup (heavylight, 1.3): it shows the sources the current Options make
+ * available, CCW → CW, and stores each pot's source id (ModRouter's, append only), never its place on the wheel,
+ * so a preset means the same source whatever the wheel shows. Always TKEO, PULS, CONT; with the output follower
+ * among the mods, its TKEO, PULS and CONT; then every jack set to Wheel source, in the panel's order, the top row
+ * left to right and then the bottom row (heavylight, 2026-12-06): Trig In, Trig 1 (CV 2), Trig 2, CV In (one out
+ * of the box), Env 1 (CV 3), Env 2. Twelve at most. */
+static uint8_t Sources(uint8_t* list)
 {
-    const int n = NumZones();
-    const int z = (int)(v * (float)n);
-    return (z > n - 1) ? n - 1 : (z < 0) ? 0 : z;
+    auto wheel = [](uint8_t j) { return jacks::IsWheelSource(jacks::FunctionAt(jackOpts, j)); };
+    uint8_t n = 0;
+    list[n++] = ModRouter::kSrcInEnv;
+    list[n++] = ModRouter::kSrcInPuls;
+    list[n++] = ModRouter::kSrcInCont;
+    if (jackOpts.outFollower) {
+        list[n++] = ModRouter::kSrcOutEnv;
+        list[n++] = ModRouter::kSrcOutPuls;
+        list[n++] = ModRouter::kSrcOutCont;
+    }
+    for (uint8_t j : {jacks::kJ3, jacks::kJ5, jacks::kJ7, jacks::kJ4, jacks::kJ6, jacks::kJ8})   // (top row, bottom row)
+        if (wheel(j)) list[n++] = ModRouter::kJackSrc[j];
+    return n;
 }
 
-/* A stored CV 2/3 zone falls back to the input follower while the jacks are
- * outputs. The stored zone itself is kept, so flipping back restores it. */
-static uint8_t EffectiveZone(uint8_t z) { return (z < NumZones()) ? z : 0; }
+/* Each source's hue, by id; neighbours on any wheel differ. */
+static constexpr LedPanel::Rgb kSrcColors[kMaxSrcZones] = {
+    kRed,                // TKEO (heavylight, 2026-12-06: red, not the Primary page's orange; the Routing page wears it)
+    kBlue,               // TKEO out
+    kCvWhite,            // CV IN
+    kViolet,             // CV 2
+    kGreen,              // CV 3
+    kOrange,             // PULS (heavylight, 2026-12-06: the orange TKEO had, was magenta)
+    kLime,               // CONT (the Mod page's lime)
+    {0, 190, 255},       // PULS out (cyan)
+    {150, 120, 255},     // CONT out (lavender)
+    kTeal,               // Trig In
+    {255, 200, 0},       // Trig 2 (yellow)
+    kIce,                // Env 2
+};
+
+static uint8_t NumZones() { uint8_t l[kMaxSrcZones]; return Sources(l); }
+
+/* The source a pot's place on the wheel names. */
+static uint8_t SourceAt(float v)
+{
+    uint8_t l[kMaxSrcZones];
+    const int n = Sources(l);
+    int z = (int)(v * (float)n);
+    z = (z > n - 1) ? n - 1 : (z < 0) ? 0 : z;
+    return l[z];
+}
+
+/* A stored source the setup doesn't offer now plays as TKEO; the stored id is kept, so offering it again restores
+ * it. */
+static uint8_t EffectiveZone(uint8_t id)
+{
+    uint8_t l[kMaxSrcZones];
+    const uint8_t n = Sources(l);
+    for (uint8_t i = 0; i < n; i++) if (l[i] == id) return id;
+    return ModRouter::kSrcInEnv;
+}
 
 #ifndef CAPICOLA_BENCH_LOG
 /* Routing field identity and prose — defined in capicola_manual.cpp so every
@@ -507,8 +697,8 @@ extern const char* const kRouteDispJson;
 #endif
 
 /* Raised by every preset apply — boot, the panel's load, and HostLink's
- * load-from-slot and live push alike — so OnFrame can re-arm catch against the
- * new values. Presets has no after-load hook; every apply deserializes the
+ * load-from-slot and full-state live push alike — so OnFrame can re-arm catch
+ * against the new values. Presets has no after-load hook; every apply deserializes the
  * whole managed set, RoutingStore included, so that is where it's raised. */
 static bool stateApplied = false;
 
@@ -535,7 +725,7 @@ class RoutingStore : public Serializable
     uint32_t SchemaHash() const override
     {
         return 0x43563034u ^ (uint32_t)NUM_POTS
-                           ^ ((uint32_t)kMaxSrcZones << 8);
+                           ^ ((uint32_t)5u << 8);   // (1.2's five zones: the same bytes now hold source ids)
     }
 
 #ifndef CAPICOLA_BENCH_LOG
@@ -546,7 +736,13 @@ class RoutingStore : public Serializable
      * live in capicola_manual.cpp with the rest of the manual. */
     bool Describe(hostlink::ComponentWriter& w) const override
     {
-        w.Ident("routing").Label("Mod Routing").Grid(1, NUM_POTS);
+        /* A settings page, so the programmer draws it on the panel like the
+         * pager's pages, in the page's own color. */
+        static const char* const kPage [1] = {"Mod Routing"};
+        static const char* const kColor[1] = {"#ff201a"};   // kRed
+        w.Ident("routing").Kind("settings").Label("Mod Routing").Grid(1, NUM_POTS);
+        w.PageMeta(kPage, kColor, 1);
+        w.Meta("pageHelp", manual_text::kRoutingPageHelpJson);   // "About this page"
         for (uint8_t p = 0; p < NUM_POTS; p++)
         {
             const SeeRef see[1] = {SeeRef(*kRouteSeeKnob[p])};
@@ -566,7 +762,7 @@ static bool         routeCaught[NUM_POTS] = {};
 
 /* B3 page group: latched, remembers its page independently of B1. */
 static bool    b3Active = false;
-static uint8_t b3Page   = kB3Routing;
+static uint8_t b3Page   = kB3Secondary;   // (the first B3 press opens the secondary settings)
 
 /* B1 page held frozen while a B3 page is up. */
 static uint8_t underPage = 0;
@@ -574,6 +770,8 @@ static float   underNorm[NUM_POTS] = {};
 
 static inline bool RoutingOpen()   { return b3Active && b3Page == kB3Routing; }
 static inline bool SecondaryOpen() { return b3Active && b3Page == kB3Secondary; }
+static inline bool DiffusionOpen() { return b3Active && b3Page == kB3Diffusion; }
+static inline bool ModOpen()       { return b3Active && b3Page == kB3Mod; }
 
 /* The selected zone's brightness follows its source live — an envelope as
  * it is, a CV by |volts| — over a floor that keeps the selection readable, so
@@ -581,40 +779,45 @@ static inline bool SecondaryOpen() { return b3Active && b3Page == kB3Secondary; 
 static void DrawRouteRing(uint8_t pot, uint8_t sel, float level)
 {
     /* Orange gets a higher dim floor: its low G/B channels quantize away and it
-     * reads dimmer than its neighbors at equal scale. */
-    static constexpr float kZoneDim[kMaxSrcZones] = {0.12f, 0.06f, 0.06f, 0.06f, 0.06f};
-    static constexpr float kSelFloor = 0.25f;
-    /* Five zones leave the two end LEDs dark for contrast: 2|2|3|2|2, the
-     * middle one taking the noon LED so the map stays symmetric. */
-    static constexpr uint8_t kOff = 0xFF;
-    static constexpr uint8_t kLed3[13] = {0,0,0,0, 1,1,1,1,1, 2,2,2,2};               // 4|5|4
-    static constexpr uint8_t kLed5[13] = {kOff, 0,0, 1,1, 2,2,2, 3,3, 4,4, kOff};    // 2|2|3|2|2
-    const uint8_t* led = jackOpts.cvIn ? kLed5 : kLed3;
+     * reads dimmer than its neighbors at equal scale. (By source id.) */
+    static constexpr float kZoneDim[kMaxSrcZones] = {0.06f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f};   // (heavylight, 2026-11-02: half 1.3's)
+    static constexpr float kSelFloor = 0.12f;   // (heavylight, 2026-12-06: 0.25 left too little to see the source move)
+    /* The arc split evenly among however many sources the wheel shows, in order, exactly as the knob splits its
+     * travel (SourceAt) (heavylight, 2026-11-02: even zones, whatever their number). The 13 LEDs are 13 equal
+     * cells, so every zone gets 13/n of them; an LED a border crosses mixes its two zones by how much of its cell
+     * each covers. (A zone is never narrower than a cell: at most two meet in one.) */
+    uint8_t l[kMaxSrcZones];
+    const int n = Sources(l);
     if (level < 0.0f) level = 0.0f; else if (level > 1.0f) level = 1.0f;
+    auto zone = [&](int z) {
+        const uint8_t id = l[z];
+        const float   k  = (id == sel) ? kSelFloor + (1.0f - kSelFloor) * level : kZoneDim[id];
+        return LedPanel::Scale(kSrcColors[id], k);
+    };
     for (int s = 0; s <= 12; s++)
     {
-        const uint8_t zone = led[s];
-        if (zone == kOff)
-        {
-            hw.leds.SetRingByHour(pot, 7.5f + 0.75f * (float)s, LedPanel::Rgb{0, 0, 0});
-            continue;
-        }
-        const float   k    = (zone == sel) ? kSelFloor + (1.0f - kSelFloor) * level
-                                           : kZoneDim[zone];
-        hw.leds.SetRingByHour(pot, 7.5f + 0.75f * (float)s,
-            hw.leds.ScaleGlobal(LedPanel::Scale(kSrcColors[zone], k)));
+        const float lo = (float)s * (1.0f / 13.0f);
+        const float hi = (float)(s + 1) * (1.0f / 13.0f);
+        int i = (int)(lo * (float)n);
+        if (i > n - 1) i = n - 1;
+        const float edge = (float)(i + 1) / (float)n;   // where zone i ends
+        LedPanel::Rgb c = zone(i);
+        if (i < n - 1 && edge < hi) c = LedPanel::Mix(c, zone(i + 1), (hi - edge) / (hi - lo));
+        hw.leds.SetRingByHour(pot, 7.5f + 0.75f * (float)s, hw.leds.ScaleGlobal(c));
     }
 }
 
-Page perfPage  = Page(0).Name("Primary").Knobs(pitch, stretch, threshold,
+Page perfPage  = Page(0).Name("Primary").Color("#ff6e0f").Knobs(pitch, stretch, threshold,
                                       grainSize, quality, feedback);
-Page depthPage = Page(1).Name("Depth").Knobs(cvDepth1, cvDepth2, cvDepth3,
+Page depthPage = Page(1).Name("Depth").Color("#ff3c96").Knobs(cvDepth1, cvDepth2, cvDepth3,
                                       cvDepth4, cvDepth5, cvDepth6);
 
 /* ── Surfaces ────────────────────────────────────────────────────────── */
 
 static ControlLoop loop  (hw);
 static Pager       pager (hw.buttons[0], 2, NUM_POTS);   // B1: perf ↔ depth
+
+static inline bool DepthOpen() { return !b3Active && pager.Page() == 1; }
 
 /* Startup settings = preset slot 0: the Pager's stored knob values, routing,
  * secondary and options. BootLoad() at startup; hold B1+B2 kSaveHoldMs to save
@@ -624,8 +827,17 @@ static Presets presets(hw.seed.qspi);
 #ifndef CAPICOLA_BENCH_LOG
 /* Browser/CLI preset editor over the front-panel USB CDC (SDK default
  * transport). Identity strings are literals — kept by reference. */
+/* The descriptor carries the whole manual — every control's help with its
+ * facts — which outgrew the SDK's default 24 KiB. SDRAM has room to spare;
+ * the HELLO length field is 32-bit. */
+static char DSY_SDRAM_BSS hostDescriptor[64 * 1024];
+static char DSY_SDRAM_BSS hostRefresh   [64 * 1024];   // a refresh rebuilds into this
+
+/* capicola_manual.cpp — republish the jacks for the current jack options. */
+void DescribeJacks(hostlink::Host& host, const jacks::Options& o);
+
 hostlink::Host host(presets, "capicola", "Capicola",
-                           "1.1.0", CAPICOLA_GIT_HASH);
+                           "1.3.0-exp", CAPICOLA_GIT_HASH);
 
 /* src/capicola_manual.cpp — attaches the firmware-authored manual (prose,
  * jacks, buttons) to the descriptor. Called before BootLoad() brings USB up. */
@@ -661,26 +873,46 @@ static constexpr float kPageDefaults[2][NUM_POTS] = {
 };
 
 /* ── Secondary settings (B3 page 1) ──────────────────────────────────────
- *   P1  Smoothing  envelope fc  Exp 5e-5..0.125                    default 0.0014
+ *   P1  Smoothing  envelope fc  Exp 5e-5..0.125                    default 0.002 (~48 Hz)
  *   P2  Fade       OLA crossfade  Exp 10..250 ms                   default 20 ms
  *   P3  Drive      keyframe shaper gain   Linear 0.5..4.0         default 1.0
  *   P4  Character  quake ← clean → sinc   Linear 0..1             default 1 (sinc)
  *   P5  Mix        dry/wet      Linear 0..1                        default 1 (wet)
- *   P6  FB band    feedback bandpass fc   Exp 2e-3..0.9           default 0.02
+ *   P6  Stereo Mode  a wheel of four zones: linked → locked → mid/side → mono (AudioEngine::Stereo)   default linked
+ *   (secState[5] is still the feedback bandpass's norm, Exp 100 Hz..0.9, default 0.02: turned on the Feedback page)
  */
+static constexpr uint8_t kSecStored = 5;   // P1..P5 ride SecondaryStore, then the stereo mode's byte; the FB band rides its own page's store
+static constexpr uint8_t kSecWheel  = 5;   // P6
+
 static PotState secState[NUM_POTS];
 
+/* The stereo mode and its wheel's catch: zone-granular, as the source wheels' (it decouples on entry and after a
+ * load, and re-locks when the pot sits inside the stored mode's zone). */
+static constexpr uint8_t kStereoModes = AlchemyLabAudio::AudioEngine::kStereoModes;
+static uint8_t stereoMode   = 0;
+static bool    stereoCaught = false;
+static uint8_t StereoAt(float phys)
+{
+    const int z = (int)(phys * (float)kStereoModes);
+    return (uint8_t)(z < 0 ? 0 : z >= kStereoModes ? kStereoModes - 1 : z);
+}
+
+/* (P6 is the stereo wheel: not a norm, so not wired here. secState[5], the feedback bandpass, is shown, turned
+ * and saved on the Feedback page, its P5.) */
 static constexpr bool kSecEnabled[NUM_POTS] = {true, true, true,
-                                               true, true, true};
+                                               true, true, false};
 
 /* Default secondary norms (each engine boot value expressed on its sweep). */
+/* The feedback bandpass's lowest centre: 100 Hz (heavylight, 2026-11-02; 1.2 went down to 48 Hz). */
+static constexpr float kFbBandLo = 100.0f / 24000.0f;
+
 static constexpr float kSecDefault[NUM_POTS] = {
-    0.4259f,   // P1 smoothing → fc 0.0014
+    0.4715f,   // P1 smoothing → fc 0.002
     0.2153f,   // P2 fade      → 960 samples (20 ms)
     0.1429f,   // P3 drive     → 1.0
     1.0f,      // P4 character → full sinc
     1.0f,      // P5 mix       → full wet (classic Capicola)
-    0.3769f,   // P6 fb band   → fc 0.02
+    0.2918f,   // P6 fb band   → fc 0.02
 };
 
 /* Secondary engineering value from a caught norm. */
@@ -693,7 +925,7 @@ static float SecValue(uint8_t pot, float n)
         case 2: return 0.5f + 3.5f * n;                          // drive (Linear)
         case 3: return n;                                       // character (Linear)
         case 4: return n;                                       // mix (Linear)
-        case 5: return 2.0e-3f * std::pow(0.9f / 2.0e-3f, n);   // fb band fc (Exp)
+        case 5: return kFbBandLo * std::pow(0.9f / kFbBandLo, n);   // fb band fc (Exp, 100 Hz up)
         default: return 0.0f;
     }
 }
@@ -713,12 +945,142 @@ static void SecApply(uint8_t pot, float v)
     }
 }
 
+/* ── Feedback (B3 page 2, "diffusion" in code) and Mod (B3 page 3) ────────
+ * Feedback:
+ *   P1  Size       the feedback comb's length      Linear 0..1      default 0 (off)
+ *                  (0 = off, 1.2's feedback; then one keyframe period .. the grain's length)
+ *   P3  Spread     the comb's taps                 Linear 0..1      default 0 (together)
+ *                  (all on L .. spread to golden-ratio shares of it)
+ *   P5  FB band    the feedback bandpass's centre  (Secondary P6's state and map)
+ *   P2  Mod Target what the page's modulation moves: Size (the comb's time) → Spread → the bandpass → all
+ *                  three (PageTargets)                                 default 0 (Size)
+ * Mod:
+ *   P1  Width      PULS's width (sigma)            Exp 25 ms .. 1 s  default 50 ms
+ *   P3  Fold       the hits' strengths through a sine folder (CONT and PULS)   Linear 0..1   default 0 (none)
+ *   P5  Delay      CONT and PULS later than their hits                         Linear 0..500 ms  default 0
+ *   P2  Mod Target what the page's modulation moves: width → fold → delay → all three (PageTargets)
+ *                                                                      default fold
+ * Both, the right column (heavylight, 2026-12-06: a mod depth and a source wheel of their own, as the six
+ * primaries have):
+ *   P4  Depth      the page's modulation, bipolar   Linear -1..+1    default noon (off)
+ *   P6  Source     the page's source, Routing's wheel (pageSrc, a ModRouter source id)   default TKEO
+ * P1..P5 are norms in each page's PotState; they and the source ride the preset store (ModPageStore). */
+static PotState difState[NUM_POTS];   // Feedback
+static PotState mdState [NUM_POTS];   // Mod
+static constexpr uint8_t kPageKnobs = capicola::kPageKnobs;   // P1..P5: the norms a page stores
+static constexpr uint8_t kPageDepth = 3;                      // P4
+static constexpr uint8_t kPageWheel = 5;                      // P6
+static constexpr uint8_t kDifFbTone = capicola::kFbTonePot;   // P5
+static uint8_t pageSrc      [2] = {};   // each page's source id: 0 Feedback, 1 Mod
+static bool    pageSrcCaught[2] = {};   // ... and its wheel's zone-granular catch, as Routing's
+
+/* PULS's width (Mod P1), seconds: 25 ms .. 1 s, exponential (heavylight, 2026-11-02: below a third of the
+ * old 4 ms .. 1 s map was far too fast, so that third is the floor; 50 ms by default). */
+static constexpr float kPulseWidthLo = 0.0252f;
+/* CONT and PULS's delay (Mod P5): 0 .. 500 ms, linear (the dt2-keyframer's DLY reach, 0 .. 508 ms). */
+static constexpr float kModDelayMax = 0.5f;
+static constexpr float kPulseWidthHi = 1.0f;
+/* A page's depth within this of noon is off, so off is easy to find. */
+static constexpr float kPageDepthDead = 0.02f;
+
+/* (P6 is the wheel: not a norm, so not wired here.) */
+static constexpr bool kDifEnabled[NUM_POTS] = {true, true, true,
+                                               true, true, false};
+static constexpr bool kMdEnabled [NUM_POTS] = {true, true, true,
+                                               true, true, false};
+
+static constexpr float kDifDefault[NUM_POTS] = {0.0f, 0.0f, 0.0f, 0.5f, 0.2918f, 0.0f};    // (P5 = kSecDefault[5])
+static constexpr float kMdDefault [NUM_POTS] = {0.1862f, 0.375f, 0.0f, 0.5f, 0.0f, 0.0f};  // (P1 50 ms; P2 fold)
+
+/* A page's depth knob as -1..+1. */
+static float PageDepth(const PotState* st)
+{
+    const float d = 2.0f * (st[kPageDepth].stored - 0.5f);
+    return std::fabs(d) < 2.0f * kPageDepthDead ? 0.0f : d;
+}
+
+/* A page's left column, top to bottom: its three settings, and its modulation's three targets. */
+static constexpr uint8_t kPageLeft[3] = {0, 2, 4};
+/* Where each of those plays this frame, its modulation included: what its ring shows. [page][0..2] */
+static float pageEff[2][3];
+
+/* A page's Mod Target knob: four equal stretches, the three left knobs top to bottom, then all three at once,
+ * crossfading from the middle of one stretch to the middle of the next. zone[0..3] is each one's share, as the
+ * knob's ring shows them; w[0..2] each left knob's share of the modulation, "all three" included. */
+static void PageTargets(float t, float* w, float* zone)
+{
+    float u = 4.0f * t - 0.5f;
+    u = u < 0.0f ? 0.0f : u > 3.0f ? 3.0f : u;
+    for (int i = 0; i < 4; i++)
+    {
+        const float x = 1.0f - std::fabs(u - (float)i);
+        zone[i] = x > 0.0f ? x : 0.0f;
+    }
+    for (int i = 0; i < 3; i++) w[i] = zone[i] + zone[3];
+}
+
+/* Both pages' values into the engine, every frame, whoever moved them: each page's modulation (ModRouter's
+ * PageMod, its depth x its source) is added to the left knobs its P2 points it at. */
+static void ApplyPages()
+{
+    static float was[6] = {-1.f, -1.f, -1.f, -1.f, -1.f, -1.f};   // as last pushed: size, spread, tone, width, fold, delay
+    auto changed = [](float& w, float v) { if (v == w) return false; w = v; return true; };
+    auto clamp01 = [](float v) { return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; };
+    float w[3], zone[4];
+
+    {
+        const float m = modRouter.PageMod(0);
+        PageTargets(difState[1].stored, w, zone);
+        const float size = difState[0].stored, spread = difState[2].stored;
+        if (changed(was[0], size))   engine.SetCombSize(size);
+        if (changed(was[1], spread)) engine.SetCombSpread(spread);
+        /* Size's modulation is the comb's time, up to an octave either way, past the knob's own slow glide;
+         * Spread's is added inside the comb, glided. (The taps' distribution has no target on the page.) */
+        engine.SetCombMod(0.0f, m * w[0], m * w[1]);
+        /* The feedback bandpass is Secondary P6's state: the knob's own value is kept there, and what plays,
+         * modulation included, is pushed from here. */
+        static float knob = -1.0f;
+        if (changed(knob, difState[kDifFbTone].stored)) secState[5].stored = knob;
+        const float tone = clamp01(difState[kDifFbTone].stored + m * w[2]);
+        if (changed(was[2], tone)) engine.SetFeedbackCutoff(SecValue(5, tone));
+        pageEff[0][0] = clamp01(size + m * w[0]);
+        pageEff[0][1] = clamp01(spread + m * w[1]);
+        pageEff[0][2] = tone;
+    }
+    {
+        const float m = modRouter.PageMod(1);
+        PageTargets(mdState[1].stored, w, zone);
+        const float width = clamp01(mdState[0].stored + m * w[0]);
+        const float fold  = clamp01(mdState[2].stored + m * w[1]);
+        const float delay = clamp01(mdState[4].stored + m * w[2]);
+        if (changed(was[3], width)) engine.SetPulseWidth(kPulseWidthLo * std::pow(kPulseWidthHi / kPulseWidthLo, width));
+        if (changed(was[4], fold))  engine.SetHitFold(fold);
+        if (changed(was[5], delay)) engine.SetModDelay(kModDelayMax * delay);
+        pageEff[1][0] = width;
+        pageEff[1][1] = fold;
+        pageEff[1][2] = delay;
+    }
+}
+
+/* The settings page open now (secondary, feedback or mod): its pot states and
+ * which pots it wires; null on any other page. */
+static PotState* SettingsState(const bool*& enabled)
+{
+    if (SecondaryOpen()) { enabled = kSecEnabled; return secState; }
+    if (DiffusionOpen()) { enabled = kDifEnabled; return difState; }
+    if (ModOpen())       { enabled = kMdEnabled;  return mdState; }
+    enabled = nullptr;
+    return nullptr;
+}
+
 #ifndef CAPICOLA_BENCH_LOG
 /* Secondary field identity and prose — defined in capicola_manual.cpp. */
-extern const char* const kSecFieldId  [NUM_POTS];
-extern const char* const kSecFieldName[NUM_POTS];
-extern const char* const kSecFieldHelp[NUM_POTS];
-extern const char* const kSecFieldDisp[NUM_POTS];
+extern const char* const kSecFieldId  [kSecStored];
+extern const char* const kSecFieldName[kSecStored];
+extern const char* const kSecFieldHelp[kSecStored];
+extern const char* const kSecFieldDisp[kSecStored];
+extern const char* const kSecStereoId;
+extern const char* const kSecStereoDisp;
 #endif
 
 /* Secondary norms ride the preset store.
@@ -731,19 +1093,20 @@ extern const char* const kSecFieldDisp[NUM_POTS];
 class SecondaryStore : public Serializable
 {
   public:
-    size_t SerializedSize() const override { return NUM_POTS * sizeof(float); }
+    size_t SerializedSize() const override { return kSecStored * sizeof(float) + 1; }
     void   Serialize(uint8_t* out) const override
     {
-        for (uint8_t p = 0; p < NUM_POTS; p++)
+        for (uint8_t p = 0; p < kSecStored; p++)
         {
             float n = secState[p].stored;
             if (n < 0.0f) n = 0.0f; else if (n > 1.0f) n = 1.0f;
             std::memcpy(out + p * sizeof(float), &n, sizeof(float));
         }
+        out[kSecStored * sizeof(float)] = stereoMode;
     }
     bool Deserialize(const uint8_t* in) override
     {
-        for (uint8_t p = 0; p < NUM_POTS; p++)
+        for (uint8_t p = 0; p < kSecStored; p++)
         {
             float n;
             std::memcpy(&n, in + p * sizeof(float), sizeof(float));
@@ -753,12 +1116,13 @@ class SecondaryStore : public Serializable
             else if (n > 1.0f)    n = 1.0f;
             secState[p].stored = n;
         }
+        const uint8_t s = in[kSecStored * sizeof(float)];
+        stereoMode = (s < kStereoModes) ? s : 0;
         return true;
     }
     uint32_t SchemaHash() const override
     {
-        /* Bumped from ...35: the payload changed from u16 to f32. */
-        return 0x53454336u ^ (uint32_t)NUM_POTS;
+        return 0x53454338u ^ (uint32_t)kSecStored;
     }
 
 #ifndef CAPICOLA_BENCH_LOG
@@ -767,15 +1131,35 @@ class SecondaryStore : public Serializable
      * live write from the host takes effect on the next frame. */
     bool Describe(hostlink::ComponentWriter& w) const override
     {
-        w.Ident("secondary").Label("Secondary").Grid(1, NUM_POTS);
-        for (uint8_t p = 0; p < NUM_POTS; p++)
+        static const char* const kPage [1] = {"Engine settings"};
+        static const char* const kColor[1] = {"#00dcc8"};   // kTeal
+        w.Ident("secondary").Kind("settings").Label("Engine settings").Grid(1, NUM_POTS);
+        w.PageMeta(kPage, kColor, 1);
+        w.Meta("pageHelp", manual_text::kSecondaryPageHelpJson);   // "About this page"
+        /* Cross-links: smoothing shapes what threshold sees, drive and
+         * character are one shaper, fb tone voices feedback, mix feeds the
+         * outputs. */
+        static const SeeRef kSee[NUM_POTS][2] = {
+            {SeeRef(threshold), SeeRef()},
+            {SeeRef(), SeeRef()},
+            {SeeRef("sec.character"), SeeRef()},
+            {SeeRef("sec.drive"), SeeRef()},
+            {SeeRef("out.l"), SeeRef("out.r")},
+            {SeeRef(feedback), SeeRef()},
+        };
+        static constexpr uint8_t kNumSee[NUM_POTS] = {1, 0, 1, 1, 2, 1};
+        for (uint8_t p = 0; p < kSecStored; p++)
             if (!w.Field(kSecFieldId[p], kSecFieldName[p],
                          p * (uint32_t)sizeof(float),
                          hostlink::FieldType::F32, kSecDefault[p],
                          kSecFieldDisp[p], 0u, 0, (int16_t)p,
-                         kSecFieldHelp[p]))
+                         kSecFieldHelp[p], kNumSee[p] ? kSee[p] : nullptr, kNumSee[p]))
                 return false;
-        return true;
+        return w.Field(kSecStereoId, manual_text::kSecName[kSecWheel],
+                       kSecStored * (uint32_t)sizeof(float),
+                       hostlink::FieldType::Enum, 0.0f /* linked */,
+                       kSecStereoDisp, kStereoModes, 0, (int16_t)kSecWheel,
+                       manual_text::kSecHelp[kSecWheel], nullptr, 0u);
     }
 #endif
 };
@@ -783,21 +1167,102 @@ class SecondaryStore : public Serializable
 static SecondaryStore secondary;
 
 #ifndef CAPICOLA_BENCH_LOG
+/* Feedback and Mod page field identity and prose, [page][pot] — defined in capicola_manual.cpp. */
+extern const char* const kPgFieldId  [2][NUM_POTS];
+extern const char* const kPgFieldName[2][NUM_POTS];
+extern const char* const kPgFieldHelp[2][NUM_POTS];
+extern const char* const kPgFieldDisp[2][NUM_POTS];
+#endif
+
+/* A Feedback or Mod page in the preset store: P1..P5 as norms, like the
+ * secondaries', then one byte, the page's source id. The Feedback page's P5 is
+ * the feedback bandpass: its state is Secondary P6's (ApplyPages), so that is
+ * what is saved and loaded. */
+class ModPageStore : public Serializable
+{
+  public:
+    explicit constexpr ModPageStore(uint8_t page) : page_(page) {}
+
+    size_t SerializedSize() const override { return kPageKnobs * sizeof(float) + 1; }
+    void   Serialize(uint8_t* out) const override
+    {
+        for (uint8_t p = 0; p < kPageKnobs; p++)
+        {
+            float n = Slot(p);
+            if (n < 0.0f) n = 0.0f; else if (n > 1.0f) n = 1.0f;
+            std::memcpy(out + p * sizeof(float), &n, sizeof(float));
+        }
+        out[kPageKnobs * sizeof(float)] = pageSrc[page_];
+    }
+    bool Deserialize(const uint8_t* in) override
+    {
+        for (uint8_t p = 0; p < kPageKnobs; p++)
+        {
+            float n;
+            std::memcpy(&n, in + p * sizeof(float), sizeof(float));
+            if (!(n >= 0.0f))     n = 0.0f;   // (NaN too, as SecondaryStore)
+            else if (n > 1.0f)    n = 1.0f;
+            Slot(p) = n;
+        }
+        const uint8_t s = in[kPageKnobs * sizeof(float)];
+        pageSrc[page_]  = (s < kMaxSrcZones) ? s : 0;
+        return true;
+    }
+    uint32_t SchemaHash() const override { return 0x4d504732u ^ (uint32_t)kPageKnobs ^ ((uint32_t)page_ << 8); }
+
+#ifndef CAPICOLA_BENCH_LOG
+    bool Describe(hostlink::ComponentWriter& w) const override
+    {
+        static const char* const kIdent[2] = {"fbpage", "modpage"};
+        static const char* const kPage [2] = {"Feedback", "Mod"};
+        static const char* const kColor[2] = {"#a050ff", "#8cf028"};   // kLilac, kLime
+        w.Ident(kIdent[page_]).Kind("settings").Label(kPage[page_]).Grid(1, NUM_POTS);
+        w.PageMeta(&kPage[page_], &kColor[page_], 1);
+        w.Meta("pageHelp", page_ ? manual_text::kModPageHelpJson : manual_text::kDiffusionPageHelpJson);
+        static const SeeRef kFbSee[1] = {SeeRef(feedback)};
+        const bool*  en  = page_ ? kMdEnabled : kDifEnabled;
+        const float* def = page_ ? kMdDefault : kDifDefault;
+        for (uint8_t p = 0; p < kPageKnobs; p++)
+        {
+            if (!en[p]) continue;
+            const bool fb = page_ == 0 && (p % 2) == 0;   // (the left column, the comb and the bandpass: the feedback's)
+            if (!w.Field(kPgFieldId[page_][p], kPgFieldName[page_][p],
+                         p * (uint32_t)sizeof(float),
+                         hostlink::FieldType::F32, def[p],
+                         kPgFieldDisp[page_][p], 0u, 0, (int16_t)p,
+                         kPgFieldHelp[page_][p], fb ? kFbSee : nullptr, fb ? 1u : 0u))
+                return false;
+        }
+        return w.Field(kPgFieldId[page_][kPageWheel], kPgFieldName[page_][kPageWheel],
+                       kPageKnobs * (uint32_t)sizeof(float),
+                       hostlink::FieldType::Enum, 0.0f /* TKEO */,
+                       kRouteDispJson, kMaxSrcZones, 0, (int16_t)kPageWheel,
+                       kPgFieldHelp[page_][kPageWheel], nullptr, 0u);
+    }
+#endif
+
+  private:
+    float& Slot(uint8_t p) const
+    {
+        if (page_ == 0) return (p == kDifFbTone) ? secState[5].stored : difState[p].stored;
+        return mdState[p].stored;
+    }
+    uint8_t page_;
+};
+
+static ModPageStore diffusion(0);   // the Feedback page
+static ModPageStore modPage(1);
+
+#ifndef CAPICOLA_BENCH_LOG
 /* Options field identity and prose — defined in capicola_manual.cpp. */
 extern const char* const kOptSnapId;
 extern const char* const kOptSnapName;
 extern const char* const kOptSnapDisp;
 extern const char* const kOptSnapHelp;
-extern const char* const kOptJacksId;
-extern const char* const kOptJacksName;
-extern const char* const kOptJacksDisp;
-extern const char* const kOptJacksHelp;
-extern const char* const kOptTrig2Id;
-extern const char* const kOptTrig2Name;
-extern const char* const kOptEnv2Id;
-extern const char* const kOptEnv2Name;
-extern const char* const kOptOutDisp;
-extern const char* const kOptOutsHelp;
+extern const char* const kOptOutFolId;
+extern const char* const kOptOutFolName;
+extern const char* const kOptOutFolDisp;
+extern const char* const kOptOutFolHelp;
 #endif
 
 /* Settings with no knob, edited from the web programmer. They ride the preset
@@ -806,7 +1271,7 @@ class OptionsStore : public Serializable
 {
   public:
     uint8_t snapToSaved = 0;   // SHIFT snap target: 0 = factory, 1 = the save point
-                               // bytes 1..3: jackOpts (file scope — ModRouter reads it)
+                               // bytes 1..7: jackOpts (file scope — ModRouter reads it)
 
     size_t SerializedSize() const override { return 1 + jacks::kBytes; }
     void   Serialize(uint8_t* out) const override
@@ -820,23 +1285,31 @@ class OptionsStore : public Serializable
         jackOpts    = jacks::Decode(in + 1);
         return true;
     }
-    uint32_t SchemaHash() const override { return 0x4F505433u; }
+    uint32_t SchemaHash() const override { return jacks::kSchemaHash; }
 
 #ifndef CAPICOLA_BENCH_LOG
     bool Describe(hostlink::ComponentWriter& w) const override
     {
         w.Ident("options").Label("Options");
-        return w.Field(kOptSnapId, kOptSnapName, 0, hostlink::FieldType::Enum,
-                       0.0f, kOptSnapDisp, 2u, -1, -1, kOptSnapHelp)
-            && w.Field(kOptJacksId, kOptJacksName, 1, hostlink::FieldType::Enum,
-                       jacks::Options{}.cvIn ? 1.0f : 0.0f, kOptJacksDisp, 2u,
-                       -1, -1, kOptJacksHelp)
-            && w.Field(kOptTrig2Id, kOptTrig2Name, 2, hostlink::FieldType::Enum,
-                       (float)jacks::Options{}.trig2, kOptOutDisp, jacks::kNumSignals,
-                       -1, -1, kOptOutsHelp)
-            && w.Field(kOptEnv2Id, kOptEnv2Name, 3, hostlink::FieldType::Enum,
-                       (float)jacks::Options{}.env2, kOptOutDisp, jacks::kNumSignals,
-                       -1, -1, kOptOutsHelp);
+        static_assert(jacks::kNumFunctions == manual_text::kNumJackFunctions);
+        /* Each option links to what it acts on; the jacks link back. */
+        static const SeeRef kSnapSee[2] = {SeeRef("b3"), SeeRef("presets")};
+        if (!w.Meta("jackAssignments", manual_text::kJackAssignmentsJson)
+            || !w.Field(kOptSnapId, kOptSnapName, 0, hostlink::FieldType::Enum,
+                        0.0f, kOptSnapDisp, 2u, -1, -1, kOptSnapHelp, kSnapSee, 2))
+            return false;
+        const jacks::Options defaults;
+        for (uint8_t j = 0; j < jacks::kNumJacks; ++j)
+        {
+            const SeeRef see[] = {SeeRef(manual_text::kJackId[j])};
+            if (!w.Field(manual_text::kJackFieldId[j], manual_text::kJackOptionName[j], j + 1,
+                         hostlink::FieldType::Enum, defaults.function[j],
+                         manual_text::kJackFunctionDispJson, jacks::kNumFunctions,
+                         -1, -1, nullptr, see, 1))
+                return false;
+        }
+        return w.Field(kOptOutFolId, kOptOutFolName, 1 + jacks::kNumJacks, hostlink::FieldType::Enum,
+                       0.0f, kOptOutFolDisp, 2u, -1, -1, kOptOutFolHelp, nullptr, 0);
     }
 #endif
 };
@@ -872,7 +1345,9 @@ static void RefreshSaved()
             for (uint8_t p = 0; p < NUM_POTS; p++)
                 savedZone[p] = (buf[off + p] < kMaxSrcZones) ? buf[off + p] : 0;
         else if (c == &secondary)
-            std::memcpy(savedSec, buf + off, sizeof(savedSec));
+            std::memcpy(savedSec, buf + off, kSecStored * sizeof(float));
+        else if (c == &diffusion)
+            std::memcpy(&savedSec[5], buf + off + kDifFbTone * sizeof(float), sizeof(float));   // (its P5: the feedback bandpass)
         off += c->SerializedSize();
     }
     savedValid = true;
@@ -937,50 +1412,98 @@ static void NameThisSave()
 static bool SaveToHistory()
 {
     static uint8_t DSY_SDRAM_BSS buf[kPresetBlobCapacity];
-    if (presets.InfoFor(0).valid)
-    {
-        uint8_t  dst    = 0;
-        uint32_t oldest = 0xFFFFFFFFu;
-        for (uint8_t i = 1; i < Presets::kNumSlots; i++)
-        {
-            const Presets::SlotInfo h = presets.InfoFor(i);
-            if (!h.valid) { dst = i; break; }        // an empty slot first
-            if (h.seq < oldest) { oldest = h.seq; dst = i; }
-        }
-        uint32_t schema = 0;
-        uint16_t total  = 0;
-        if (presets.ReadSlotBytes(0, 0, buf, sizeof(buf), &schema, &total) >= 0)
-            presets.WriteSlotRaw(dst, schema, buf, total);
-    }
-    return presets.Save(0);
+    return capicola::SaveWithHistory(presets, buf, sizeof(buf));
 }
 
-/* Secondary ring: a level arc (dim while uncaught) plus a bright catch pip. */
-static void DrawShiftArc(uint8_t pot, float level, bool caught, uint32_t t_ms)
+/* Settings ring: a level arc (dim while uncaught) plus a bright catch pip, in
+ * the page's hue. */
+static void DrawShiftArc(uint8_t pot, float level, bool caught, LedPanel::Rgb hue, uint32_t t_ms, float pip = -1.0f)
 {
     FillDesc d;
     d.mode          = FillMode::Edge;
-    d.color         = LedPanel::Scale(kTeal, caught ? 0.9f : 0.4f);
-    d.passive_color = LedPanel::Scale(kTeal, 0.04f);
+    d.color         = LedPanel::Scale(hue, caught ? 0.9f : 0.4f);
+    d.passive_color = LedPanel::Scale(hue, 0.04f);
     DrawFill(hw.leds, pot, 7.5f, 0.75f, 13, level, d, t_ms);
-    if (!caught)
-        hw.leds.SetRingByHour(pot, 7.5f + 9.0f * level,
-            hw.leds.ScaleGlobal(LedPanel::Mix(kTeal, kWhite, 0.7f)));
+    if (!caught)   // (the pip marks the stored value: `pip` where the arc shows something else, a modulated level)
+        hw.leds.SetRingByHour(pot, 7.5f + 9.0f * (pip < 0.0f ? level : pip),
+            hw.leds.ScaleGlobal(LedPanel::Mix(hue, kWhite, 0.7f)));
 }
 
-/* Every ring on the secondary page, so it reads the same over either B1 page.
- * Unwired pots sit dark. */
-static void DrawSecondaryRings(uint32_t t_ms)
+/* Every ring on a settings page (secondary or diffusion), so it reads the same
+ * over either B1 page. Unwired pots sit dark. */
+static void DrawSettingsRings(const PotState* st, const bool* enabled, LedPanel::Rgb hue, uint32_t t_ms)
 {
-    const LedPanel::Rgb off = hw.leds.ScaleGlobal(LedPanel::Scale(kTeal, 0.04f));
+    const LedPanel::Rgb off = hw.leds.ScaleGlobal(LedPanel::Scale(hue, 0.04f));
     for (uint8_t p = 0; p < NUM_POTS; p++)
     {
-        if (kSecEnabled[p])
-            DrawShiftArc(p, secState[p].stored, secState[p].caught, t_ms);
+        if (enabled[p])
+            DrawShiftArc(p, st[p].stored, st[p].caught, hue, t_ms);
         else
             for (int s = 0; s <= 12; s++)
                 hw.leds.SetRingByHour(p, 7.5f + 0.75f * (float)s, off);
     }
+}
+
+/* A Feedback or Mod page. The left column, its three settings: level arcs in the page's hue, each where it plays,
+ * its modulation included, so a modulated knob's ring moves. P2, the target: four zones as the wheel draws its
+ * own, the first three the page's hue and "all three" white, each as bright as its share. P4, the depth: a Depth
+ * page knob exactly (PerfRenderer's bipolar arc, its catch pip, the noon glow). P6, the source: Routing's wheel. */
+static void DrawModPage(const PotState* st, LedPanel::Rgb hue, uint8_t page, uint32_t t_ms)
+{
+    float tw[3], tz[4];
+    PageTargets(st[1].stored, tw, tz);
+    const float moving = PageDepth(st) != 0.0f ? modRouter.PipLevel(NUM_POTS + page) : 0.0f;
+    for (uint8_t i = 0; i < 3; i++)
+    {
+        const uint8_t p = kPageLeft[i];
+        DrawShiftArc(p, pageEff[page][i], st[p].caught, hue, t_ms, st[p].stored);
+        if (st[p].caught && tw[i] > 0.0f)   // (modulated: its own position keeps a pip, as when uncaught)
+            DrawPip(p, st[p].stored, LedPanel::Mix(hue, kWhite, 0.7f), moving);
+    }
+
+    {
+        static constexpr float kDim = 0.05f;
+        const PotState& tp = st[1];
+        float w[3], zone[4];
+        PageTargets(tp.stored, w, zone);
+        const float k = tp.caught ? 1.0f : 0.4f;
+        auto color = [&](int z) {
+            return LedPanel::Scale(z == 3 ? kWhite : hue, k * (kDim + (1.0f - kDim) * zone[z]));
+        };
+        for (int s = 0; s <= 12; s++)   // (13 equal cells over four zones, a border's LED mixed: as DrawRouteRing)
+        {
+            const float lo = (float)s * (1.0f / 13.0f);
+            const float hi = (float)(s + 1) * (1.0f / 13.0f);
+            int i = (int)(lo * 4.0f);
+            if (i > 3) i = 3;
+            const float edge = (float)(i + 1) * 0.25f;
+            LedPanel::Rgb c = color(i);
+            if (i < 3 && edge < hi) c = LedPanel::Mix(c, color(i + 1), (hi - edge) / (hi - lo));
+            hw.leds.SetRingByHour(1, 7.5f + 0.75f * (float)s, hw.leds.ScaleGlobal(c));
+        }
+        if (!tp.caught)
+            hw.leds.SetRingByHour(1, 7.5f + 9.0f * tp.stored,
+                hw.leds.ScaleGlobal(LedPanel::Mix(hue, kWhite, 0.7f)));
+    }
+
+    {
+        const ArcGeometry geo{7.5f, 0.75f, 13};
+        const PotState&   dp = st[kPageDepth];
+        const float       k  = dp.caught ? 1.0f : 0.30f;
+        FillDesc d;
+        d.mode         = FillMode::Center;
+        d.color        = LedPanel::Scale(kPink,   k);
+        d.neg_color    = LedPanel::Scale(kOrange, k);
+        d.center_color = LedPanel::Scale(kCenter, k);
+        RingFrame f;
+        f.Begin(geo);
+        f.Base(d, dp.stored, t_ms);
+        f.Emit(hw.leds, kPageDepth, dp);
+        DrawDepthGlow(hw.leds, kPageDepth, geo, dp.stored, t_ms, nullptr);
+    }
+
+    const uint8_t z = EffectiveZone(pageSrc[page]);
+    DrawRouteRing(kPageWheel, z, modRouter.ZoneLevel(z));
 }
 
 /* ── Frame hooks ─────────────────────────────────────────────────────── */
@@ -997,6 +1520,8 @@ static bool b2HoldArmed  = false;   // past the window: a hold, not a chord
 static bool b3HoldArmed  = false;
 static bool shiftUsed    = false;   // this B3 hold snapped a knob — the release won't page
 static bool flipHeld = false;   // armed on the Primary page — P1/P2 are direction controls
+static bool depthHeld = false;  // B2 held on the depth page: a nudged knob's depth snaps to zero
+static bool depthZeroed = false; // ... and this hold zeroed one: its release doesn't slice
 
 /* Stored value and snap target of pot p on the visible page: its factory
  * default, or its value in the save point when the option asks for that and
@@ -1015,6 +1540,18 @@ static bool SnapTarget(uint8_t p, float& cur, float& def)
         cur = secState[p].stored;
         def = saved ? savedSec[p] : kSecDefault[p];
         return kSecEnabled[p];
+    }
+    if (DiffusionOpen())   // (its settings snap to their factory values; P5 is Secondary P6's. The wheel doesn't snap.)
+    {
+        cur = difState[p].stored;
+        def = (p == kDifFbTone) ? (saved ? savedSec[5] : kSecDefault[5]) : kDifDefault[p];
+        return kDifEnabled[p];
+    }
+    if (ModOpen())
+    {
+        cur = mdState[p].stored;
+        def = kMdDefault[p];
+        return kMdEnabled[p];
     }
     const uint8_t pg = pager.Page();
     cur = pager.Stored(pg, p);
@@ -1036,11 +1573,12 @@ static void HoldValue(uint8_t p, float v, const float* ph)
         return;
     }
     const float side = (ph[p] >= v) ? 2.0f * kCatchTolerance : -2.0f * kCatchTolerance;
-    if (SecondaryOpen())
+    const bool* en;
+    if (PotState* st = SettingsState(en))
     {
-        secState[p].stored       = v;
-        secState[p].caught       = false;
-        secState[p].sign_at_lock = (side > 0.0f) ? 1 : -1;
+        st[p].stored       = v;
+        st[p].caught       = false;
+        st[p].sign_at_lock = (side > 0.0f) ? 1 : -1;
         return;
     }
     float away[NUM_POTS];   // the pot, pushed out of proximity on its own side
@@ -1056,15 +1594,322 @@ static void HoldValue(uint8_t p, float v, const float* ph)
 static void RearmAfterStateChange()
 {
     const float* ph = loop.Phys();
+    capicola::RearmSettings(secState, kSecEnabled, difState, kDifEnabled, ph,
+                            SecondaryOpen(), DiffusionOpen());
+    pageSrcCaught[0] = pageSrcCaught[1] = false;
+    stereoCaught = false;
     for (uint8_t p = 0; p < NUM_POTS; p++)
     {
+        if (ModOpen() && kMdEnabled[p]) InitCatch(mdState[p], ph[p]);
         routeCaught[p] = false;
-        if (SecondaryOpen() && kSecEnabled[p]) InitCatch(secState[p], ph[p]);
         if (b3Active) underNorm[p] = pager.Stored(underPage, p);
     }
 }
 
 /* Knob values → engine, routing zones → mod sources. */
+#ifdef CAPICOLA_BENCH_LOG
+/* ── Profile stream (bench image) ──────────────────────────────────────
+ * One CSV row every kProfileMs over the front USB (a plain serial port: no
+ * HostLink), its header every kProfileHeaderRows rows. tools/profile.py
+ * captures and reports it. Integers only (no float printf):
+ *   loads     in 0.01 % of one block's real time (budget = core cycles a block)
+ *   counts    since the previous row (keyframes, detector peaks/kept, punches,
+ *             stereo follows, leash splices, front/back guard rescues)
+ *   controls  x1000 (grain in keyframes and fade in samples as they are)
+ *   cv        milliunits, 500 ~ 0 V (the bench jack-map probe)
+ * Send "BOOT" to reboot into the bootloader (tools/profile.py flash). */
+static constexpr uint32_t kProfileMs         = 50;
+static constexpr uint32_t kProfileHeaderRows = 20;
+static volatile bool      profileBootReq     = false;
+
+static void OnUsbRx(uint8_t* buf, uint32_t* len)
+{
+    static const char kWord[] = "BOOT";
+    static uint8_t    got     = 0;
+    for (uint32_t i = 0; i < *len; i++)
+    {
+        got = (buf[i] == (uint8_t)kWord[got]) ? (uint8_t)(got + 1)
+            : (buf[i] == (uint8_t)kWord[0]) ? 1 : 0;
+        if (got == 4) { profileBootReq = true; got = 0; }
+    }
+}
+
+/* Boot benchmark: before presets load, the real engine runs a fixed workload
+ * (strikes, a tone and noise, stereo) at fixed settings, timed per stage, so
+ * memory layouts and engine versions compare like for like. The stream repeats
+ * the results as "#bench" rows with each header. */
+struct BenchCase {
+    const char* name;
+    float pitch, stretch, grain, quality;
+    float thresh;   // the detector's keep ratio (100 = muted: no hits, no onset searches)
+    float hits;     // the strikes' level (0: the tone and noise alone)
+    float feedback, diffusion;   // (the comb's cases: feedback up, the Feedback page's P1 and, at the same value, P4)
+    float pcm;                   // (the top of Quality: the PCM's share, 0.5 both paths mixed)
+    AlchemyLabAudio::AudioEngine::Profile pf;
+};
+static BenchCase benchCases[] = {
+    { "unity",        1.00f, 1.0f, 642.0f, 0.001f,   2.0f, 0.7f, 0.0f, 0.0f, 0.0f,  {} },
+    { "pitch2_st05",  1.94f, 0.5f, 642.0f, 0.001f,   2.0f, 0.7f, 0.0f, 0.0f, 0.0f,  {} },
+    { "small_coarse", 0.70f, 0.3f, 128.0f, 0.020f,   2.0f, 0.7f, 0.0f, 0.0f, 0.0f,  {} },
+    { "unity_muted",  1.00f, 1.0f, 642.0f, 0.001f, 100.0f, 0.7f, 0.0f, 0.0f, 0.0f,  {} },
+    { "tone_only",    1.00f, 1.0f, 642.0f, 0.001f,   2.0f, 0.0f, 0.0f, 0.0f, 0.0f,  {} },
+    { "fb_nodiff",    1.00f, 1.0f, 642.0f, 0.001f,   2.0f, 0.7f, 0.9f, 0.0f, 0.0f,  {} },
+    { "fb_comb1",     1.00f, 1.0f, 642.0f, 0.001f,   2.0f, 0.7f, 0.9f, 1.0f, 0.0f,  {} },
+    { "unity_pcm",    1.00f, 1.0f, 642.0f, 0.001f,   2.0f, 0.7f, 0.0f, 0.0f, 1.0f,  {} },
+    { "pitch2_pcm",   1.94f, 0.5f, 642.0f, 0.001f,   2.0f, 0.7f, 0.0f, 0.0f, 1.0f,  {} },
+    { "unity_blend",  1.00f, 1.0f, 642.0f, 0.001f,   2.0f, 0.7f, 0.0f, 0.0f, 0.5f,  {} },
+    { "pitch2_blend", 1.94f, 0.5f, 642.0f, 0.001f,   2.0f, 0.7f, 0.0f, 0.0f, 0.5f,  {} },
+};
+
+/* Micro benchmark (boot): each per-sample component alone, core cycles per
+ * sample x100, on the same synthetic input. "#micro" rows in the stream. */
+struct MicroCase { const char* name; uint32_t cps100; };
+static MicroCase microCases[] = {
+    { "analyzer", 0 }, { "detector", 0 }, { "detector_out", 0 }, { "bspline_full", 0 },
+    { "fb_sinc", 0 }, { "fb_svf", 0 }, { "comb_off", 0 }, { "comb_on", 0 },   // (one channel's feedback chain)
+};
+#ifdef CAPICOLA_FB_DIFFUSER
+static capicola::AdaptiveComb __attribute__((section(".d2_bss"))) microComb;
+#endif
+/* In AXI SRAM, not DTCM: DTCM holds the stack too, and 12 KB more of .bss there left the stack too small for
+ * Shapers::Init's tables (the bench image overflowed it and died at boot, 2026-11-02). */
+static capicola::Shapers __attribute__((section(".axi_bss"))) microShapers;
+static capicola::SparseLine<65536> DSY_SDRAM_BSS microRing;
+static capicola::Analyzer<65536> __attribute__((section(".axi_bss"))) microAn;
+static capicola::Detector         __attribute__((section(".axi_bss"))) microDet;
+static capicola::Detector         __attribute__((section(".axi_bss"))) microDetOut;
+
+static void RunMicroBench()
+{
+    constexpr int N = 48000;
+    static float x[1024];
+    uint32_t rng = 777u;
+    for (int i = 0; i < 1024; i++) {
+        rng = rng * 1664525u + 1013904223u;
+        x[i] = 0.3f * std::sin(6.2831853f * 220.0f * (float)i / 48000.0f)
+             + ((float)(rng >> 9) / 4194304.0f - 1.0f) * 0.01f;
+    }
+    microRing.Init();
+    microAn.Init(microRing, 48000.0f);
+    microAn.SetThreshold(0.001f);
+    microDet.Init(48000.0f);
+    microDet.SetCutoff(0.002f);
+    microDet.SetThreshold(2.0f);
+    microDetOut.Init(48000.0f);
+    microDetOut.SetCutoff(0.002f);
+    capicola::DeluxeLine<float, 8> dl;
+    dl.Init();
+    volatile float sink = 0.0f;
+    uint32_t t0 = capicola_cycles();
+    for (int i = 0; i < N; i++) microAn.Analyze(x[i & 1023]);
+    uint32_t t1 = capicola_cycles();
+    for (int i = 0; i < N; i++) microDet.Analyze(x[i & 1023]);
+    uint32_t t2 = capicola_cycles();
+    for (int i = 0; i < N; i++) microDetOut.Analyze(x[i & 1023]);
+    uint32_t t3 = capicola_cycles();
+    for (int i = 0; i < N; i++) { dl.Write(x[i & 1023]); sink = sink + dl.ReadBSplineFull(2.0f, 1).tkeo; }
+    uint32_t t4 = capicola_cycles();
+    microShapers.Init();
+    capicola::StateVariable svf;
+    svf.Init();
+    svf.SetControls(0.02f, 0.01f);
+    const uint32_t s0 = capicola_cycles();
+    for (int i = 0; i < N; i++) sink = sink + microShapers.ReadSinc(x[i & 1023]);
+    const uint32_t s1 = capicola_cycles();
+    for (int i = 0; i < N; i++) { svf.Tick(x[i & 1023]); sink = sink + svf.GetNormBandpass(); }
+    const uint32_t s2 = capicola_cycles();
+    uint32_t s3 = s2, s4 = s2;
+#ifdef CAPICOLA_FB_DIFFUSER
+    microComb.Init();
+    for (int i = 0; i < N; i++) {
+        if ((i & 63) == 0) { microComb.SetKeyframes(12.0f, 7700.0f); microComb.Block(64); }
+        sink = sink + microComb.Process(x[i & 1023]);
+    }
+    s3 = capicola_cycles();
+    microComb.SetSize(1.0f);
+    microComb.SetSpread(1.0f);
+    for (int i = 0; i < N; i++) {
+        if ((i & 63) == 0) { microComb.SetKeyframes(12.0f, 7700.0f); microComb.Block(64); }
+        sink = sink + microComb.Process(x[i & 1023]);
+    }
+    s4 = capicola_cycles();
+#endif
+    microCases[0].cps100 = (uint32_t)((uint64_t)(t1 - t0) * 100u / N);
+    microCases[1].cps100 = (uint32_t)((uint64_t)(t2 - t1) * 100u / N);
+    microCases[2].cps100 = (uint32_t)((uint64_t)(t3 - t2) * 100u / N);
+    microCases[3].cps100 = (uint32_t)((uint64_t)(t4 - t3) * 100u / N);
+    microCases[4].cps100 = (uint32_t)((uint64_t)(s1 - s0) * 100u / N);
+    microCases[5].cps100 = (uint32_t)((uint64_t)(s2 - s1) * 100u / N);
+    microCases[6].cps100 = (uint32_t)((uint64_t)(s3 - s2) * 100u / N);
+    microCases[7].cps100 = (uint32_t)((uint64_t)(s4 - s3) * 100u / N);
+}
+
+static void RunBootBench()
+{
+    RunMicroBench();
+    using AlchemyLabAudio::AudioEngine;
+    constexpr int kBlocks = 1500;   // 2 s
+    constexpr int kWarmup = 16;     // not timed
+    const int B = (int)AUDIO_BLOCK_SAMPLES;
+    static float il[AUDIO_BLOCK_SAMPLES], ir[AUDIO_BLOCK_SAMPLES];
+    static float ol[AUDIO_BLOCK_SAMPLES], orr[AUDIO_BLOCK_SAMPLES];
+    for (BenchCase& bc : benchCases)
+    {
+        engine.Init();
+        engine.SetSlicePitch(bc.pitch);
+        engine.SetSliceStretch(bc.stretch);
+        engine.SetGrainSize(bc.grain);
+        engine.SetQuality(bc.quality);
+        engine.SetPcm(bc.pcm);
+        engine.SetFade(960.0f);
+        engine.SetTransientThreshold(bc.thresh);
+        engine.SetMix(1.0f);
+        engine.SetFeedback(bc.feedback);
+        engine.SetCombSize(bc.diffusion);
+        engine.SetCombSpread(bc.diffusion);
+        uint32_t rng = 12345u;
+        int n = 0;
+        AudioEngine::Profile drop;
+        engine.TakeProfile(drop);
+        for (int b = 0; b < kBlocks; b++)
+        {
+            for (int i = 0; i < B; i++, n++)
+            {
+                rng = rng * 1664525u + 1013904223u;
+                const float noise = ((float)(rng >> 9) / 4194304.0f - 1.0f) * 0.002f;
+                const int   j     = n % 12000;   // a strike every 250 ms
+                const float tj    = (float)j / 48000.0f;
+                const float hit   = bc.hits * std::exp(-tj * 25.0f)
+                                  * std::sin(6.2831853f * 180.0f * tj);
+                const float tone  = 0.15f * std::sin(6.2831853f * 220.0f * (float)n / 48000.0f);
+                il[i] = hit + tone + noise;
+                ir[i] = 0.8f * hit - tone + noise;
+            }
+            engine.ProcessBlock(il, ir, ol, orr, (std::size_t)B);
+            if (b == kWarmup - 1) engine.TakeProfile(drop);   // (the start clears the ring)
+        }
+        engine.TakeProfile(bc.pf);
+    }
+    engine.Init();   // (a clean engine for the real start)
+}
+
+/* One transfer to the host. A CDC transfer of an exact multiple of the 64-byte
+ * packet needs a zero-length packet to end it, which this stack never sends: the
+ * port then stays busy for good (the first session's stream stopped after 3 s).
+ * Such a line gets one more space before its \r\n. */
+static bool ProfileSend(daisy::UsbHandle& usb, char* buf, int n, int cap)
+{
+    if (n <= 0) return false;
+    if (n % 64 == 0 && n + 1 < cap && n >= 2)
+    {
+        buf[n + 1] = buf[n - 1];   // '\n'
+        buf[n]     = buf[n - 2];   // '\r'
+        buf[n - 2] = ' ';
+        n++;
+    }
+    return usb.TransmitExternal((uint8_t*)buf, (size_t)n) == daisy::UsbHandle::Result::OK;
+}
+
+static void ProfileTick(uint32_t t)
+{
+    using AlchemyLabAudio::AudioEngine;
+    static uint32_t last = 0, rows = 0, dropped = 0;
+    static capicola::RecorderStats pl = {}, pr = {};
+    static char row[768];
+    if (profileBootReq)   // (an explicit flash request: the bootloader waits for it)
+        daisy::System::ResetToBootloader(daisy::System::BootloaderMode::DAISY_INFINITE_TIMEOUT);
+    if (t - last < kProfileMs) return;
+    last = t;
+
+    daisy::UsbHandle usb;   // (stateless: the logger's port)
+    if (rows % kProfileHeaderRows == 0)
+    {
+        static char kHeader[] =
+            "t_ms,blocks,budget,dropped,total,total_max,feedback,cap_l,render_l,cap_r,render_r,"
+            "align,post,cap_l_max,render_l_max,cap_r_max,render_r_max,"
+            "kf_l,kf_r,det_l,det_r,kept_l,kept_r,punch_l,punch_r,follow_l,follow_r,"
+            "splice_l,splice_r,front_l,front_r,back_l,back_r,silent_l,silent_r,"
+            "pitch,stretch,thresh,grain,mix,feedback_amt,fade,quality,"
+            "cv0,cv1,cv2,cv3,cv4,cv5,"
+            "nan_fb,nan_out,trips,diffusion,spread,diff_amt,period_l,period_r,nested,pcm\r\n";
+        ProfileSend(usb, kHeader, (int)sizeof(kHeader) - 1, (int)sizeof(kHeader));
+        daisy::System::Delay(2);
+        /* #bench,case,blocks,budget,total,total_max,feedback,cap_l,render_l,cap_r,render_r,
+         *        align,post,cap_l_max,render_l_max,cap_r_max,render_r_max  (0.01 %) */
+        const uint64_t bb = AudioEngine::BlockBudgetCycles();
+        for (const BenchCase& bc : benchCases)
+        {
+            const AudioEngine::Profile& q = bc.pf;
+            const uint64_t nb = q.blocks ? q.blocks : 1;
+            auto a = [&](int k) { return (unsigned)(q.sum[k] * 10000u / (nb * bb)); };
+            auto m = [&](int k) { return (unsigned)((uint64_t)q.max[k] * 10000u / bb); };
+            const int len = std::snprintf(row, sizeof(row),
+                "#bench,%s,%lu,%lu,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\r\n",
+                bc.name, (unsigned long)q.blocks, (unsigned long)bb,
+                a(AudioEngine::kStTotal), m(AudioEngine::kStTotal), a(AudioEngine::kStFeedback),
+                a(AudioEngine::kStCapL), a(AudioEngine::kStRenderL),
+                a(AudioEngine::kStCapR), a(AudioEngine::kStRenderR),
+                a(AudioEngine::kStAlign), a(AudioEngine::kStPost),
+                m(AudioEngine::kStCapL), m(AudioEngine::kStRenderL),
+                m(AudioEngine::kStCapR), m(AudioEngine::kStRenderR));
+            ProfileSend(usb, row, len, (int)sizeof(row));
+            daisy::System::Delay(2);
+        }
+        for (const MicroCase& mc : microCases)   // #micro,name,cycles_per_sample_x100
+        {
+            const int len = std::snprintf(row, sizeof(row), "#micro,%s,%lu\r\n",
+                                          mc.name, (unsigned long)mc.cps100);
+            ProfileSend(usb, row, len, (int)sizeof(row));
+            daisy::System::Delay(2);
+        }
+    }
+    rows++;
+
+    AudioEngine::Profile pf;
+    engine.TakeProfile(pf);
+    const capicola::RecorderStats l = engine.StatsL(), r = engine.StatsR();
+    const AudioEngine::Controls&  c = engine.GetControls();
+    const uint64_t budget = AudioEngine::BlockBudgetCycles();
+    const uint32_t nb     = pf.blocks ? pf.blocks : 1;
+    auto avg = [&](int k) { return (unsigned)(pf.sum[k] * 10000u / ((uint64_t)nb * budget)); };
+    auto mx  = [&](int k) { return (unsigned)((uint64_t)pf.max[k] * 10000u / budget); };
+    auto k1  = [](float v) { return (int)(v * 1000.0f + (v < 0.0f ? -0.5f : 0.5f)); };
+    const float* cv = loop.Cv();
+    const int n = std::snprintf(row, sizeof(row),
+        "%lu,%lu,%lu,%lu,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,"
+        "%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%d,%d,"
+        "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,"
+        "%lu,%lu,%lu,%d,%d,%d,%d,%d,%lu,%d\r\n",
+        (unsigned long)t, (unsigned long)pf.blocks, (unsigned long)budget, (unsigned long)dropped,
+        avg(AudioEngine::kStTotal), mx(AudioEngine::kStTotal), avg(AudioEngine::kStFeedback),
+        avg(AudioEngine::kStCapL), avg(AudioEngine::kStRenderL),
+        avg(AudioEngine::kStCapR), avg(AudioEngine::kStRenderR),
+        avg(AudioEngine::kStAlign), avg(AudioEngine::kStPost),
+        mx(AudioEngine::kStCapL), mx(AudioEngine::kStRenderL),
+        mx(AudioEngine::kStCapR), mx(AudioEngine::kStRenderR),
+        (unsigned long)(l.keyframes - pl.keyframes), (unsigned long)(r.keyframes - pr.keyframes),
+        (unsigned long)(l.detected - pl.detected), (unsigned long)(r.detected - pr.detected),
+        (unsigned long)(l.kept - pl.kept), (unsigned long)(r.kept - pr.kept),
+        (unsigned long)(l.punches - pl.punches), (unsigned long)(r.punches - pr.punches),
+        (unsigned long)(l.follows - pl.follows), (unsigned long)(r.follows - pr.follows),
+        (unsigned long)(l.splices - pl.splices), (unsigned long)(r.splices - pr.splices),
+        (unsigned long)(l.fronts - pl.fronts), (unsigned long)(r.fronts - pr.fronts),
+        (unsigned long)(l.backs - pl.backs), (unsigned long)(r.backs - pr.backs),
+        (int)l.silent, (int)r.silent,
+        k1(c.pitch), k1(c.stretch), k1(c.thresh), (int)(c.grain + 0.5f), k1(c.mix),
+        k1(c.feedback), (int)(c.fade + 0.5f), k1(c.quality),
+        k1(cv[0]), k1(cv[1]), k1(cv[2]), k1(cv[3]), k1(cv[4]), k1(cv[5]),
+        (unsigned long)pf.nanFb, (unsigned long)pf.nanOut, (unsigned long)pf.trips,
+        k1(c.diffusion), k1(c.spread), k1(engine.DiffAmount()),
+        (int)(engine.DiffPeriod(0) + 0.5f), (int)(engine.DiffPeriod(1) + 0.5f), (unsigned long)pf.nested,
+        engine.PcmOn() ? 1 : 0);
+    pl = l;
+    pr = r;
+    if (n > 0 && !ProfileSend(usb, row, n, (int)sizeof(row)))
+        dropped++;
+}
+#endif
+
 static void OnFrame()
 {
     /* A preset landed since last frame — from the panel, boot or the
@@ -1078,13 +1923,17 @@ static void OnFrame()
     /* B3 view changes: arm the incoming page's catch, re-arm B1's on the way out. */
     {
         static bool    prevActive = false;
-        static uint8_t prevPage   = kB3Routing;
+        static uint8_t prevPage   = kB3Secondary;
         const float*   ph         = loop.Phys();
 
         /* Pager::Update runs before this hook and tracks the caught pot, so the
          * B1 page underneath follows the knob unless we hold it. Snapshot on
          * entry, re-assert every frame; the pot locks out once it moves past
          * kCatchTolerance. */
+        /* The Feedback page's P5 mirrors Secondary P6's stored value (a preset load, the reset, a HostLink write)
+         * while the page is closed; open, its pot writes it back (ApplyPages). */
+        if (!DiffusionOpen()) difState[kDifFbTone].stored = secState[5].stored;
+
         if (b3Active && !prevActive)
         {
             underPage = pager.Page();
@@ -1101,18 +1950,25 @@ static void OnFrame()
             if (RoutingOpen())
                 for (uint8_t p = 0; p < NUM_POTS; p++)
                     routeCaught[p] = false;
-            else if (SecondaryOpen())
+            else if (SecondaryOpen() || DiffusionOpen() || ModOpen())
             {
+                const bool* en;
+                PotState*   st = SettingsState(en);
                 for (uint8_t p = 0; p < NUM_POTS; p++)
-                    if (kSecEnabled[p]) InitCatch(secState[p], ph[p]);
+                    if (en[p]) InitCatch(st[p], ph[p]);
+                pageSrcCaught[0] = pageSrcCaught[1] = false;
+                stereoCaught = false;
             }
             else
                 pager.LockPage(pager.Page(), ph);
         }
 
-        if (SecondaryOpen())
-            for (uint8_t p = 0; p < NUM_POTS; p++)
-                if (kSecEnabled[p]) UpdateCatch(secState[p], ph[p]);
+        {
+            const bool* en;
+            if (PotState* st = SettingsState(en))
+                for (uint8_t p = 0; p < NUM_POTS; p++)
+                    if (en[p]) UpdateCatch(st[p], ph[p]);
+        }
 
         /* Push every changed secondary, whoever moved it — a caught pot, a
          * preset load, the B1+B3 reset, or a HostLink live write. Gating this
@@ -1121,19 +1977,21 @@ static void OnFrame()
         static float applied[NUM_POTS] = {-1.f, -1.f, -1.f, -1.f, -1.f, -1.f};
         for (uint8_t p = 0; p < NUM_POTS; p++)
         {
-            if (!kSecEnabled[p] || secState[p].stored == applied[p]) continue;
+            if (p == 5 || secState[p].stored == applied[p]) continue;   // (P6, the feedback bandpass: ApplyPages')
             applied[p] = secState[p].stored;
             SecApply(p, SecValue(p, secState[p].stored));
         }
+        ApplyPages();
 
         prevActive = b3Active;
         prevPage   = b3Page;
     }
 
-    /* B3 held is the SHIFT layer on every page, and it is binary: each knob
+    /* B3 held is the SHIFT layer on every page but Routing and Depth (there it
+     * is control all, below), and it is binary: each knob
      * holds still and only toggles between where it was when the hold armed
      * and its snap target (factory, or the save point). A nudge toward the
-     * target snaps there — depths to exactly zero — and a nudge back returns.
+     * target snaps there, and a nudge back returns.
      * All six knobs, P1/P2 included. Same momentum test as the gesture,
      * re-based on each nudge. A knob is only held once its pot has moved, so
      * untouched rings don't dim on every hold. A knob left at its default
@@ -1146,7 +2004,8 @@ static void OnFrame()
         static bool  atDef  [NUM_POTS];
         static bool  touched[NUM_POTS];
         const float* ph = loop.Phys();
-        if (b3HoldArmed)
+        const bool   snap = b3HoldArmed && !RoutingOpen() && !DepthOpen();
+        if (snap)
             for (uint8_t p = 0; p < NUM_POTS; p++)
             {
                 float cur, def;
@@ -1168,7 +2027,64 @@ static void OnFrame()
                 }
                 if (touched[p]) HoldValue(p, atDef[p] ? def : orig[p], ph);
             }
-        prev = b3HoldArmed;
+        prev = snap;
+    }
+
+    /* Control all (heavylight, 2026-11-02, as on the Digitakt): B3 held on Routing or Depth, the first knob you turn
+     * leads and the other five follow, each by the same amount from where it stood (Depth: the same change of depth,
+     * here; Routing: the same number of places on the wheel, in the routing block below), each stopping at its own
+     * end. The leader only moves once caught, its pip as always; the followers stay uncaught after the hold. */
+    {
+        static bool   prev = false;
+        static float  ref [NUM_POTS];   // each depth where it stood when the hold (or its latest leader) began
+        static int8_t lead = -1;
+        const bool   all = b3HoldArmed && DepthOpen();
+        const float* ph  = loop.Phys();
+        if (all && !prev)
+        {
+            lead = -1;
+            for (uint8_t p = 0; p < NUM_POTS; p++) ref[p] = pager.Stored(1, p);
+        }
+        if (all)
+        {
+            for (uint8_t p = 0; p < NUM_POTS; p++)
+                if ((int8_t)p != lead && pager.Caught(p) && std::fabs(pager.Stored(1, p) - ref[p]) >= kGestureNudge)
+                {
+                    for (uint8_t q = 0; q < NUM_POTS; q++)
+                        if (q != p) ref[q] = pager.Stored(1, q);
+                    lead = (int8_t)p;
+                }
+            if (lead >= 0)
+            {
+                const float d = pager.Stored(1, (uint8_t)lead) - ref[lead];
+                for (uint8_t p = 0; p < NUM_POTS; p++)
+                {
+                    if ((int8_t)p == lead) continue;
+                    float v = ref[p] + d;
+                    v = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+                    HoldValue(p, v, ph);
+                }
+                shiftUsed = true;
+            }
+        }
+        prev = all;
+    }
+
+    /* B2 held on the depth page (heavylight, 2026-11-02): nudge a knob and its depth snaps to zero, held there
+     * until B2 lets go (then behind its catch pip, as after a snap). A hold that zeroed any doesn't slice. */
+    {
+        static bool  prev = false;
+        static float ref[NUM_POTS];
+        static bool  zeroed[NUM_POTS];
+        const float* ph = loop.Phys();
+        if (depthHeld)
+            for (uint8_t p = 0; p < NUM_POTS; p++)
+            {
+                if (!prev) { ref[p] = ph[p]; zeroed[p] = false; }
+                if (!zeroed[p] && std::fabs(ph[p] - ref[p]) >= kGestureNudge) { zeroed[p] = true; depthZeroed = true; }
+                if (zeroed[p]) HoldValue(p, kPageDefaults[1][p], ph);
+            }
+        prev = depthHeld;
     }
 
     /* Pitch carries the same B2 gesture as Stretch. Value() is the modulated
@@ -1180,8 +2096,8 @@ static void OnFrame()
         engine.SetSlicePitch((eff < 0.5f) ? -pitchG.liveMag : pitchG.liveMag);
     }
 
-    /* Secondary page open: skip the primaries so the two layers don't fight. */
-    if (!SecondaryOpen())
+    /* The primaries reach the engine on every page (heavylight, 2026-11-02: on a settings page their modulation
+     * froze until it closed). The pots don't move them there: the B1 page under a B3 page is held (underNorm). */
     {
         /* P2 carries the same B2 gesture as P1: hold to flip the grid's
          * direction at a constant stretch, release and the knob is page-
@@ -1199,7 +2115,12 @@ static void OnFrame()
                                          : (4.0f + (tn - 0.9f) * 40.0f);
         engine.SetTransientThreshold(tn > 0.99f ? 1.0e9f : ratio);
         engine.SetGrainSize(grainSize.Value());   // keyframes
-        engine.SetQuality  (quality.Value());      // analyzer ε
+        /* The PCM's share follows Quality as it plays, the knob and its modulation together: all of it from
+         * kPcmTop up, none below kPcmFrom, both paths mixed between. */
+        const float at  = (kEpsLo - quality.Value()) / (kEpsLo - kEpsHi);   // the modulated value, on the knob's travel
+        const float eps = at >= kPcmFrom ? kEpsHi : kEpsLo + (kEpsHi - kEpsLo) * (at / kPcmFrom);
+        engine.SetQuality  (eps);                              // analyzer ε
+        engine.SetPcm      ((at - kPcmFrom) / (kPcmTop - kPcmFrom));
         engine.SetFeedback (feedback.Value());     // filtered feedback
     }
 
@@ -1217,7 +2138,10 @@ static void OnFrame()
         if (g.commit)
         {
             g.commit = false;
-            pager.SetStored(0, p, g.heldNorm, loop.Phys());
+            /* The gesture held what was playing, modulation included: store the knob's own share, so a
+             * source still riding it isn't added a second time. */
+            pager.SetStored(0, p, controls::BaseForEffective(g.heldNorm, modRouter.DeltaAtPage(0, p)),
+                            loop.Phys());
         }
         g.view.stored = pager.Stored(0, p);
         g.view.caught = (pager.Page() == 0) ? pager.Caught(p) : true;
@@ -1230,37 +2154,77 @@ static void OnFrame()
     if (RoutingOpen())
     {
         const float* ph = loop.Phys();
+        uint8_t l[kMaxSrcZones];
+        const int n = Sources(l);
+        auto place = [&](uint8_t id) { int i = 0; while (i < n - 1 && l[i] != id) i++; return (l[i] == id) ? i : 0; };
+        static bool   prev = false;
+        static int    from[NUM_POTS];   // control all: each knob's place when the hold (or its latest leader) began
+        static int8_t lead = -1;
+        const bool all = b3HoldArmed;
+        if (all && !prev)
+        {
+            lead = -1;
+            for (uint8_t p = 0; p < NUM_POTS; p++) from[p] = place(EffectiveZone(routing.zone[p]));
+        }
         for (uint8_t p = 0; p < NUM_POTS; p++)
         {
-            const uint8_t z = (uint8_t)ZoneOf(ph[p]);
-            if (!routeCaught[p] && z == EffectiveZone(routing.zone[p]) && !b3HoldArmed)
+            const uint8_t z = SourceAt(ph[p]);
+            if (!routeCaught[p] && z == EffectiveZone(routing.zone[p]))
                 routeCaught[p] = true;
-            if (routeCaught[p])
-                routing.zone[p] = z;
+            if (!routeCaught[p]) continue;
+            if (all && (int8_t)p != lead && z != EffectiveZone(routing.zone[p]))
+            {
+                for (uint8_t q = 0; q < NUM_POTS; q++)
+                    if (q != p) from[q] = place(EffectiveZone(routing.zone[q]));
+                from[p] = place(EffectiveZone(routing.zone[p]));
+                lead = (int8_t)p;
+            }
+            routing.zone[p] = z;
         }
+        if (all && lead >= 0)
+        {
+            const int d = place(routing.zone[lead]) - from[lead];
+            for (uint8_t p = 0; p < NUM_POTS; p++)
+            {
+                if ((int8_t)p == lead) continue;
+                int i = from[p] + d;
+                i = i < 0 ? 0 : i > n - 1 ? n - 1 : i;
+                routing.zone[p] = l[i];
+                routeCaught[p]  = false;
+            }
+            shiftUsed = true;
+        }
+        prev = all;
     }
 
     for (uint8_t p = 0; p < NUM_POTS; p++)
         modRouter.SetSource(p, EffectiveZone(routing.zone[p]));
 
-#ifdef CAPICOLA_BENCH_LOG
-    /* ~1 Hz audio-CPU + raw-CV report over USB serial (cv in milliunits, 500 ≈
-     * 0 V — bench probe for the jack map). Bench image only; the deploy image
-     * gives this port to HostLink. */
-    static uint32_t lastCpuLogMs = 0;
-    const uint32_t  t = daisy::System::GetNow();
-    if (t - lastCpuLogMs >= 1000)
+    /* The Feedback and Mod pages' P6 is a source wheel with Routing's zone-granular catch: it decouples on entry
+     * and re-locks the moment the pot sits inside the stored source's zone. Their depth and source are ModRouter's
+     * two destinations after the pots. */
+    if (DiffusionOpen() || ModOpen())
     {
-        lastCpuLogMs = t;
-        const int avg = (int)(engine.CpuAvg() * 1000.0f + 0.5f);
-        const int mx  = (int)(engine.CpuMax() * 1000.0f + 0.5f);
-        const float* cvb = loop.Cv();
-        SerialLog::PrintLine("CPU avg=%d.%d%% max=%d.%d%%  cv %d %d %d %d %d %d",
-                          avg / 10, avg % 10, mx / 10, mx % 10,
-                          (int)(cvb[0] * 1000), (int)(cvb[1] * 1000),
-                          (int)(cvb[2] * 1000), (int)(cvb[3] * 1000),
-                          (int)(cvb[4] * 1000), (int)(cvb[5] * 1000));
+        const uint8_t g = ModOpen() ? 1 : 0;
+        const uint8_t z = SourceAt(loop.Phys()[kPageWheel]);
+        if (!pageSrcCaught[g] && z == EffectiveZone(pageSrc[g])) pageSrcCaught[g] = true;
+        if (pageSrcCaught[g]) pageSrc[g] = z;
     }
+    /* Engine Settings' P6, the stereo wheel: the same catch. Pushed every frame, whoever set it. */
+    if (SecondaryOpen())
+    {
+        const uint8_t z = StereoAt(loop.Phys()[kSecWheel]);
+        if (!stereoCaught && z == stereoMode) stereoCaught = true;
+        if (stereoCaught) stereoMode = z;
+    }
+    engine.SetStereoMode(stereoMode);
+    modRouter.SetDepth (NUM_POTS + 0, PageDepth(difState));
+    modRouter.SetDepth (NUM_POTS + 1, PageDepth(mdState));
+    modRouter.SetSource(NUM_POTS + 0, EffectiveZone(pageSrc[0]));
+    modRouter.SetSource(NUM_POTS + 1, EffectiveZone(pageSrc[1]));
+
+#ifdef CAPICOLA_BENCH_LOG
+    ProfileTick(daisy::System::GetNow());
 #endif
 }
 
@@ -1288,7 +2252,7 @@ static void OnPoll(uint32_t t_ms)
     const bool b2 = hw.buttons[1].Pressed();
     const bool b3 = hw.buttons[2].Pressed();
 
-    /* B1+B2 held kSaveHoldMs = save everything (all four pages) as the boot
+    /* B1+B2 held kSaveHoldMs = save persisted controls as the boot
      * state, QSPI slot 0; the save it replaces joins the history. Not while
      * B2 is already a hold. */
     static uint32_t saveHoldMs = 0;
@@ -1297,9 +2261,15 @@ static void OnPoll(uint32_t t_ms)
         pager.ConsumeButton();   // B1 is the pager now — eat its release
         if (++saveHoldMs == kSaveHoldMs)
         {
+            char previousName[PresetName::kCapacity] = {};
+            if (presetName) std::memcpy(previousName, presetName->Get(), sizeof(previousName));
             NameThisSave();
-            SaveToHistory();
-            ConfirmFlash();
+            if (SaveToHistory()) ConfirmFlash();
+            else
+            {
+                if (presetName) presetName->Set(previousName);
+                saveFlashMs = 0;
+            }
         }
     }
     else
@@ -1332,7 +2302,11 @@ static void OnPoll(uint32_t t_ms)
                     pager.SetStored(pg, p, kPageDefaults[pg][p], ph);
                 routing.zone[p]    = 0;                // input follower
                 secState[p].stored = kSecDefault[p];
+                difState[p].stored = kDifDefault[p];
+                mdState[p].stored  = kMdDefault[p];
             }
+            pageSrc[0] = pageSrc[1] = 0;               // input follower
+            stereoMode = 0;                            // linked
             RearmAfterStateChange();
             ConfirmFlash();
         }
@@ -1350,6 +2324,7 @@ static void OnPoll(uint32_t t_ms)
     if (hw.buttons[1].RisingEdge())
     {
         b2Chorded       = b1 || b3;
+        depthZeroed     = false;
         pitchG.nudged   = false;   // cleared here, not on release: OnFrame's
         stretchG.nudged = false;   // decouple still has to read it
     }
@@ -1358,9 +2333,10 @@ static void OnPoll(uint32_t t_ms)
     if (b2 && !b2Chorded && !b2HoldArmed && ++b2HoldMs >= kHoldArmMs)
         b2HoldArmed = true;
     flipHeld = b2HoldArmed && b2 && !b3Active && pager.Page() == 0;
+    depthHeld = b2HoldArmed && b2 && DepthOpen();
     if (hw.buttons[1].FallingEdge())
     {
-        if (!b2Chorded && !pitchG.nudged && !stretchG.nudged)
+        if (!b2Chorded && !pitchG.nudged && !stretchG.nudged && !depthZeroed)
         {
             engine.TriggerSlice();
             trig1.Fire(t_ms);
@@ -1371,28 +2347,28 @@ static void OnPoll(uint32_t t_ms)
         b2HoldMs    = 0;
     }
 
-    /* TRIG IN (cv[0]) = external slice trigger, always accepted. Rising edge
-     * with hysteresis: fire above ~+2 V, re-arm below ~+1 V. Shares the B2
-     * dark-flash so the panel confirms external hits too. */
+    /* Every jack set to Slice (Trig In, out of the box) is an external slice
+     * trigger, always accepted. Rising edge with hysteresis: fire above +2 V,
+     * re-arm below +1 V; a newly selected input must go low before a high can
+     * slice. Shares the B2 dark-flash so the panel confirms external hits too. */
     {
-        static bool trigArmed = true;
-        const float trig = (loop.Cv()[0] - 0.5f) * 2.0f;   // bipolar ±1 ≈ ±5 V
-        if (trigArmed && trig > 0.4f)
+        bool  ready[jacks::kNumJacks];
+        float volts[jacks::kNumJacks];
+        jackOutputs.ReadInputs(hw, volts, ready);
+        if (sliceInputs.Poll(jackOpts, volts, ready))
         {
-            trigArmed = false;
             engine.TriggerSlice();
             trig1.Fire(t_ms);
             sliceFlashMs = t_ms;
         }
-        else if (!trigArmed && trig < 0.2f)
-            trigArmed = true;
     }
 
     /* B3 rotates its own page group on release: first press opens on the
      * remembered page, each press after that advances. A chorded press is never
      * a page press. Held past kHoldArmMs alone it is the SHIFT layer (snap, in
-     * OnFrame); once armed it stays a hold until release, and a hold that
-     * snapped a knob doesn't page — one that didn't pages like a slow tap. */
+     * OnFrame), or control all on Routing and Depth; once armed it stays a hold
+     * until release, and a hold that moved a knob doesn't page — one that didn't
+     * pages like a slow tap. */
     static uint32_t b3HoldMs = 0;
     if (hw.buttons[2].RisingEdge())
     {
@@ -1407,7 +2383,7 @@ static void OnPoll(uint32_t t_ms)
     {
         if (!b3Chorded && !shiftUsed)
         {
-            if (b3Active) b3Page ^= 1;
+            if (b3Active) b3Page = kB3Next[b3Page];
             else          b3Active = true;
         }
         b3Chorded   = false;
@@ -1435,32 +2411,23 @@ static void OnPoll(uint32_t t_ms)
         b1Chorded = false;
     }
 
-    /* Trig 1 / Env 1 direction follows the option, whoever set it — panel
-     * load, boot, or the programmer. Every output is rewritten from scratch
-     * after a change. */
-    static bool  jacksApplied = false;
-    static float written[jacks::kNumJacks] = {-1.0f, -1.0f, -1.0f, -1.0f};
-    if (jackOpts.cvIn != jacksApplied)
+#ifndef CAPICOLA_BENCH_LOG
+    /* The programmer names each jack by its current role: republish the jacks
+     * and refresh the descriptor whenever the jack options change. */
     {
-        jacksApplied = jackOpts.cvIn;
-        if (jackOpts.cvIn)
+        static jacks::Options described;   // DescribeManual published the factory roles
+        if (jackOpts != described)
         {
-            hw.cv_jacks[2].DisableCvOutput();   // TRIG 1 → CV 2
-            hw.cv_jacks[3].DisableCvOutput();   // ENV 1  → CV 3
+            described = jackOpts;
+            DescribeJacks(host, jackOpts);
+            host.RequestDescriptorRefresh();
         }
-        else
-        {
-            hw.cv_jacks[2].SetVolts(0.0f);
-            hw.cv_jacks[3].SetVolts(0.0f);
-            hw.cv_jacks[2].EnableCvOutput();
-            hw.cv_jacks[3].EnableCvOutput();
-        }
-        for (float& w : written) w = -1.0f;
     }
+#endif
 
-    /* TRIG 1 = every slice the engine actually took (auto-detected, B2 and TRIG
-     * IN alike); TRIG 2 = the output follower's kept transients. Which jack
-     * carries which is jacks::Route's call. */
+    /* The slice pulse = every slice the engine actually took (auto-detected, B2
+     * and a Slice jack alike); the output pulse = the output follower's kept
+     * transients. Which jack carries which is jacks::Route's call. */
     trig1.Follow(engine.SliceCount(),    t_ms);
     trig2.Follow(engine.OutEventCount(), t_ms);
 
@@ -1469,27 +2436,26 @@ static void OnPoll(uint32_t t_ms)
     sig.outTrig = trig2.High(t_ms);
     sig.inEnv   = engine.EnvNormIn();
     sig.outEnv  = engine.EnvNormOut();
-    const jacks::Plan plan = jacks::Route(jackOpts, sig);
-
-    /* Trig 1, Env 1 and Trig 2 sit on the I²C MCP4728 — write only on a real
-     * change (a trigger edge is 5 V). Env 2 is the STM32 DAC and streams. */
-    CvJack* const out[jacks::kNumJacks] = {&hw.cv_jacks[2], &hw.cv_jacks[3],
-                                           &hw.cv_jacks[4], &hw.cv_jacks[5]};
-    for (uint8_t j = 0; j < jacks::kNumJacks; j++)
-    {
-        if (!plan.output[j]) continue;
-        if (j != jacks::kEnv2 && std::fabs(plan.volts[j] - written[j]) <= 0.02f) continue;
-        written[j] = plan.volts[j];
-        out[j]->SetVolts(plan.volts[j]);
-    }
+    sig.inCont  = engine.ContourIn();
+    sig.outCont = engine.ContourOut();
+    sig.inPuls  = engine.PulseIn();
+    sig.outPuls = engine.PulseOut();
+    jacks::Plan plan = jacks::Route(jackOpts, sig);
+#ifdef CAPICOLA_NO_OUTS
+    /* The click hunt: the trigger and envelope outputs never written (do their edges reach the audio?) */
+    for (bool& o : plan.output) o = false;
+#endif
+    /* Directions follow the options, whoever set them — panel load, boot, or
+     * the programmer — and the outputs are written only on a real change. */
+    jackOutputs.Apply(hw, plan);
 }
 
 /* Always-on layer, drawn last every frame regardless of page:
- *   B1/B2/B3   wear the mode color (blue while the routing view is open);
+ *   B1/B2/B3   wear the mode color (white while the routing view is open);
  *              activity flashes the LED OFF.
- *   P3..P6 6pm the four output jacks (TRIG 1, TRIG 2, ENV 1, ENV 2). The trig
- *              pips run off the same events as the jacks, held kTrigLedMs so a
- *              10 ms pulse is visible. The ENV 1 pip turns red on input clip. */
+ *   P3..P6 6pm the slices, CONT, TKEO and PULS (the factory jacks' signals). The
+ *              slice pip runs off the same events as its jack, held kTrigLedMs so a
+ *              10 ms pulse is visible. The TKEO pip turns red on input clip. */
 static void OnRender(uint32_t t_ms)
 {
     constexpr uint32_t kSliceFlashVisMs = 60;
@@ -1504,19 +2470,36 @@ static void OnRender(uint32_t t_ms)
     hw.leds.SetButtonPair(1, lit ? kOff : pc);
     hw.leds.SetButtonPair(2, pc);
 
+    /* The Primary page: a modulated knob's ring shows where it plays, so its own position keeps a pip on top
+     * for as long as the modulation moves it (heavylight, 2026-12-06): the catch pip's white. An uncaught knob
+     * already has its catch pip there. */
+    if (!b3Active && pager.Page() == 0)
+        for (uint8_t p = 0; p < NUM_POTS; p++)
+            if (pager.Caught(p))
+                DrawPip(p, pager.Stored(0, p), kWhite, modRouter.PipLevel(p));
+
     /* Routing view: repaint every ring with its zone selector. */
     if (RoutingOpen())
         for (uint8_t p = 0; p < NUM_POTS; p++)
         {
             const uint8_t z = EffectiveZone(routing.zone[p]);
-            DrawRouteRing(p, z, std::fabs(modRouter.Signal(z)));
+            DrawRouteRing(p, z, modRouter.ZoneLevel(z));
         }
+
+    /* The Feedback and Mod pages, before the pips: their depth ring is a whole-ring frame. */
+    if (DiffusionOpen())
+        DrawModPage(difState, kLilac, 0, t_ms);
+    if (ModOpen())
+        DrawModPage(mdState, kLime, 1, t_ms);
 
     constexpr LedPanel::Rgb kCvNeg = {255, 10, 0};    // red
 
+    /* The pips (heavylight, 2026-11-02): P3 the slices, P4 the input's contour, P5 TKEO, P6 the input's pulses, as
+     * levels (folded, by magnitude), so the modulators show on every page. */
     const LedPanel::Rgb w = hw.leds.ScaleGlobal(kWhite);
     if (trig1.Lit(t_ms)) hw.leds.SetRingByHour(2, 6.0f, w);
-    if (trig2.Lit(t_ms)) hw.leds.SetRingByHour(3, 6.0f, w);
+    hw.leds.SetRingByHour(3, 6.0f,
+        hw.leds.ScaleGlobal(LedPanel::Scale(kWhite, std::fabs(engine.ContourIn()))));
 
     /* in-env pip: white by envelope, red when the input clips. */
     constexpr float kClipAt = 0.98f;
@@ -1525,12 +2508,29 @@ static void OnRender(uint32_t t_ms)
         : LedPanel::Scale(kWhite, engine.EnvNormIn());
     hw.leds.SetRingByHour(4, 6.0f, hw.leds.ScaleGlobal(inEnv));
     hw.leds.SetRingByHour(5, 6.0f,
-        hw.leds.ScaleGlobal(LedPanel::Scale(kWhite, engine.EnvNormOut())));
+        hw.leds.ScaleGlobal(LedPanel::Scale(kWhite, std::fabs(engine.PulseIn()))));
 
     /* Secondary page: repaint every ring over the B1 page underneath. The 6pm CV
      * pips above are untouched (these arcs span 7:30→4:30, never 6:00). */
     if (SecondaryOpen())
-        DrawSecondaryRings(t_ms);
+    {
+        DrawSettingsRings(secState, kSecEnabled, kTeal, t_ms);
+        /* P6, the stereo wheel: four zones as the source wheels draw theirs, the mode's lit (dimmer until the
+         * knob is inside it), the rest dim. */
+        const float on = stereoCaught ? 0.9f : 0.4f;
+        auto zone = [&](int z) { return LedPanel::Scale(kTeal, z == stereoMode ? on : 0.04f); };
+        for (int s = 0; s <= 12; s++)
+        {
+            const float lo = (float)s * (1.0f / 13.0f);
+            const float hi = (float)(s + 1) * (1.0f / 13.0f);
+            int i = (int)(lo * (float)kStereoModes);
+            if (i > kStereoModes - 1) i = kStereoModes - 1;
+            const float edge = (float)(i + 1) / (float)kStereoModes;
+            LedPanel::Rgb c = zone(i);
+            if (i < kStereoModes - 1 && edge < hi) c = LedPanel::Mix(c, zone(i + 1), (hi - edge) / (hi - lo));
+            hw.leds.SetRingByHour(kSecWheel, 7.5f + 0.75f * (float)s, hw.leds.ScaleGlobal(c));
+        }
+    }
 
     /* Save / load / reset confirm: all three buttons flash bright white three
      * times. Painted last so it overrides the normal button layer. */
@@ -1551,21 +2551,35 @@ static void AudioCallback(daisy::AudioHandle::InputBuffer  in,
                           daisy::AudioHandle::OutputBuffer out,
                           size_t                           size)
 {
+#ifdef CAPICOLA_PROFILE
+    /* The probe: a callback begun while one is still running (re-entered). */
+    static volatile int depth = 0;
+    if (++depth > 1) engine.CountNested();
+#endif
     engine.ProcessBlock(in[0], in[1], out[0], out[1], size);
+#ifdef CAPICOLA_PROFILE
+    depth--;
+#endif
 }
 
 /* ── Main ────────────────────────────────────────────────────────────── */
 
 int main(void) {
+#ifdef ALCHEMY_DEBUG_SRAM
+    // SWD launches without a bootloader. Seed::Init must initialize clocks
+    // and SDRAM instead of inferring an old bootloader from backup SRAM.
+    daisy::System::InitBackupSram();
+    daisy::boot_info.version = daisy::System::BootInfo::Version::NONE;
+#endif
     hw.Init(daisy::SaiHandle::Config::SampleRate::SAI_48KHZ, AUDIO_BLOCK_SAMPLES);
+    hw.leds.Init(stripCopy, hw.Layout());   // (the panel draws through the copy from here on: DrawPip)
     engine.Init();
+#ifdef CAPICOLA_BENCH_LOG
+    RunBootBench();
+#endif
 
-    /* CV IO: left column = inputs (trig top, mod bottom); trigger outs across the
-     * top row, envelope outs across the bottom. */
-    hw.cv_jacks[2].EnableCvOutput();   // panel CV2 — slice trigger
-    hw.cv_jacks[4].EnableCvOutput();   // panel CV3 — output-follower trigger
-    hw.cv_jacks[3].EnableCvOutput();   // panel CV5 — input-follower envelope
-    hw.cv_jacks[5].EnableCvOutput();   // panel CV6 — output-follower envelope
+    /* CV IO: all six jacks boot as inputs; OnPoll connects the ones the
+     * options make outputs. */
 
     /* Seed musical defaults (stored norms); pots stay uncaught until the knob
      * sweeps through the stored value. */
@@ -1581,7 +2595,11 @@ int main(void) {
     /* Secondary bank: park each at its default (= the engine's boot value),
      * caught, so the first visit to the page shows the live setting. */
     for (uint8_t p = 0; p < NUM_POTS; p++)
+    {
         secState[p].stored = kSecDefault[p];
+        difState[p].stored = kDifDefault[p];
+        mdState[p].stored  = kMdDefault[p];
+    }
 
     pager.SetPageColor(0, kOrange);
     pager.SetPageColor(1, kPink);
@@ -1590,6 +2608,8 @@ int main(void) {
     presets.Manage(routing);     /* mod-source zones */
     presets.Manage(secondary);   /* secondary-settings norms */
     presets.Manage(options);     /* knobless settings — SHIFT snap target */
+    presets.Manage(diffusion);   /* the Feedback page's norms and source */
+    presets.Manage(modPage);     /* the Mod page's */
     presetName = &presets.UseNames();   /* names ride the store; panel saves number themselves */
 
     loop.Use(pager)
@@ -1600,6 +2620,59 @@ int main(void) {
         .OnPoll(OnPoll)
         .OnRender(OnRender);
 #ifndef CAPICOLA_BENCH_LOG
+    host.DescriptorBuffer(hostDescriptor, sizeof(hostDescriptor))
+        .DescriptorRefreshBuffer(hostRefresh, sizeof(hostRefresh));
+    // Custom projections edit one field and rearm only its panel pickup.
+    host.Fast(pager, hostlink::FastProjection{
+        0, static_cast<uint16_t>(pager.SerializedSize()), nullptr,
+        [](void*, uint8_t* out, uint16_t) { pager.Serialize(out); },
+        [](void*, uint16_t offset, const uint8_t* data, uint16_t size) {
+            return capicola::host_controls::SetPager(pager, offset, data, size,
+                loop.Phys(), b3Active, underPage, underNorm);
+        }
+    });
+    host.Fast(routing, hostlink::FastProjection{
+        0, static_cast<uint16_t>(routing.SerializedSize()), nullptr,
+        [](void*, uint8_t* out, uint16_t) { routing.Serialize(out); },
+        [](void*, uint16_t offset, const uint8_t* data, uint16_t size) {
+            return capicola::host_controls::SetRouting(routing.zone, routeCaught,
+                kMaxSrcZones, offset, data, size);
+        }
+    });
+    host.Fast(secondary, hostlink::FastProjection{
+        0, static_cast<uint16_t>(secondary.SerializedSize()), nullptr,
+        [](void*, uint8_t* out, uint16_t) { secondary.Serialize(out); },
+        [](void*, uint16_t offset, const uint8_t* data, uint16_t size) {
+            if (offset == kSecStored * sizeof(float))   // (the byte after the norms: the stereo mode)
+                return capicola::host_controls::SetWheel(stereoMode, stereoCaught, kStereoModes, data, size);
+            return capicola::host_controls::SetSecondary(secState, difState[kDifFbTone],
+                offset, data, size, loop.Phys());
+        }
+    });
+    host.Fast(diffusion, hostlink::FastProjection{
+        0, static_cast<uint16_t>(diffusion.SerializedSize()), nullptr,
+        [](void*, uint8_t* out, uint16_t) { diffusion.Serialize(out); },
+        [](void*, uint16_t offset, const uint8_t* data, uint16_t size) {
+            return capicola::host_controls::SetModPage(difState, kDifEnabled, pageSrc[0], pageSrcCaught[0],
+                kMaxSrcZones, secState, kDifFbTone, offset, data, size, loop.Phys());
+        }
+    });
+    host.Fast(modPage, hostlink::FastProjection{
+        0, static_cast<uint16_t>(modPage.SerializedSize()), nullptr,
+        [](void*, uint8_t* out, uint16_t) { modPage.Serialize(out); },
+        [](void*, uint16_t offset, const uint8_t* data, uint16_t size) {
+            return capicola::host_controls::SetModPage(mdState, kMdEnabled, pageSrc[1], pageSrcCaught[1],
+                kMaxSrcZones, nullptr, NUM_POTS, offset, data, size, loop.Phys());
+        }
+    });
+    host.Fast(options, hostlink::FastProjection{
+        0, static_cast<uint16_t>(options.SerializedSize()), nullptr,
+        [](void*, uint8_t* out, uint16_t) { options.Serialize(out); },
+        [](void*, uint16_t offset, const uint8_t* data, uint16_t size) {
+            return capicola::host_controls::SetOptions(options.snapToSaved,
+                jackOpts, routeCaught, offset, data, size);
+        }
+    });
     DescribeManual(host);
     loop.Use(host);   /* descriptor + USB come up inside BootLoad() */
 #endif
@@ -1611,11 +2684,15 @@ int main(void) {
 
     /* Loaded secondaries only reach the engine if we push them once. */
     for (uint8_t p = 0; p < NUM_POTS; p++)
-        if (kSecEnabled[p]) SecApply(p, SecValue(p, secState[p].stored));
+        SecApply(p, SecValue(p, secState[p].stored));   // (all six: P6 is turned from the Feedback page)
 
     hw.seed.SetLed(true);
 #ifdef CAPICOLA_BENCH_LOG
-    SerialLog::StartLog(false);
+    SerialLog::StartLog(false);   // (brings the front USB up as a plain serial port)
+    {
+        daisy::UsbHandle usb;
+        usb.SetReceiveCallback(OnUsbRx, daisy::UsbHandle::FS_EXTERNAL);
+    }
 #endif
     hw.StartAudio(AudioCallback);
 

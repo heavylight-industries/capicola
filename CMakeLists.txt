@@ -12,9 +12,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(ALCHEMY_SDK_DIR "${CMAKE_SOURCE_DIR}/lib/alchemy-sdk")
 list(APPEND CMAKE_MODULE_PATH "${ALCHEMY_SDK_DIR}/cmake")
 
-# Native configure = host test build: compile the header-only DSP core in
-# lib/ with the native toolchain and run the unit tests.  No SDK, no libDaisy,
-# no board.  Firmware images still require the ARM presets.
+# Native configure = DSP and host-control tests. Host-control tests compile
+# the SDK's hardware-independent Pager; no libDaisy or board is needed.
+# Firmware images still require the ARM presets.
 if(NOT CMAKE_CROSSCOMPILING)
     enable_testing()
     add_subdirectory(tests/host)
@@ -44,6 +44,8 @@ option(ALCHEMY_DEBUG_SRAM
 if(NOT ALCHEMY_DEBUG_SRAM)
     add_compile_options(-O2)
     add_compile_definitions(NDEBUG)
+else()
+    add_compile_options(-Og -g3)
 endif()
 
 # ── libDaisy ────────────────────────────────────────────────────────────────
@@ -56,13 +58,6 @@ add_subdirectory("${ALCHEMY_SDK_DIR}/vendor/libDaisy"
 if(NOT ALCHEMY_DEBUG_SRAM)
     target_compile_definitions(daisy PUBLIC BOOT_APP)
 elseif(TARGET CMSIS_DEVICE_H7)
-    # No bootloader set up the chip for the SRAM image, but libDaisy's
-    # DaisySeed::Init() uses boot_version heuristics (read from unstable backup
-    # SRAM) that otherwise SKIP System::ConfigureClocks() (-> PLL3 off, ADC
-    # calibration hangs in hw.Init()) and/or sdram_handle.Init() (-> imprecise
-    # bus fault / HardFault on the first SDRAM-buffer write). Force the full
-    # bring-up. (daisy_seed.cpp is compiled into the `daisy` target.)
-    target_compile_definitions(daisy PUBLIC DAISY_FORCE_FULL_INIT)
     # The SRAM image runs WITHOUT the bootloader, so its own Reset_Handler ->
     # SystemInit() runs (BOOT_APP omitted above).  By default libDaisy's
     # SystemInit sets SCB->VTOR = FLASH_BANK1_BASE (the bootloader's table), so
@@ -91,6 +86,8 @@ add_subdirectory("${ALCHEMY_SDK_DIR}/framework"
 set(ALCHEMY_FW_SOURCES
     src/main.cpp
     src/audio/audio_engine.cpp)
+# -DCAPICOLA_FB_DIFFUSER=ON: the diffuser (lib/Diffuser.h) in the feedback loop and its Diffusion page (B3 page 3)
+option(CAPICOLA_FB_DIFFUSER "The diffuser in the feedback loop" ON)
 
 # The interactive manual rides the HostLink descriptor, which the bench image
 # trades away for the serial log — so it only joins the deploy builds.
@@ -108,20 +105,25 @@ if(ALCHEMY_DEBUG_SRAM)
     # resets into internal flash), which is exactly what we want for a debug
     # session.  Build with `cmake --preset arm-debug`.
     set(_alchemy_sram_lds
-        "${ALCHEMY_SDK_DIR}/cmake/linkers/alchemy_stm32h750ib_sram.lds")
+        "${CMAKE_SOURCE_DIR}/cmake/linkers/capicola_sram.lds")
     add_executable(capicola ${ALCHEMY_FW_SOURCES})
     set_target_properties(capicola PROPERTIES
         SUFFIX ".elf"
         LINK_DEPENDS "${_alchemy_sram_lds}")
     target_link_libraries(capicola PRIVATE
-        daisy alchemy::board_alchemy_lab_v2 alchemy::surface)
-    target_compile_options(capicola PRIVATE -Og -g3)
+        daisy alchemy::board_alchemy_lab_v2 alchemy::surface alchemy::host_link)
+    target_compile_definitions(capicola PRIVATE ALCHEMY_DEBUG_SRAM)
     target_link_options(capicola PRIVATE
         LINKER:-T,${_alchemy_sram_lds}
+        LINKER:--print-memory-usage
         LINKER:--gc-sections
         LINKER:-Map=capicola.map)
 
 else()
+    # Capicola's copy of the SDK's SRAM linker script: the same, plus .axi_bss
+    # (the recorders' fast state in the AXI SRAM; see the script).
+    set(_ALCHEMY_QSPI_LINKER_SCRIPT
+        "${CMAKE_SOURCE_DIR}/cmake/linkers/capicola_sram.lds" CACHE INTERNAL "" FORCE)
     daisy_executable(
         NAME    capicola
         SOURCES ${ALCHEMY_FW_SOURCES}
@@ -157,8 +159,14 @@ target_include_directories(capicola PRIVATE ${CAPICOLA_STAMP_DIR})
 # -DCAPICOLA_BENCH_LOG=ON for a bench image with the serial log instead.
 option(CAPICOLA_BENCH_LOG
        "1 Hz CPU/CV serial log on the front USB (replaces HostLink)" OFF)
+if(CAPICOLA_FB_DIFFUSER)
+    target_compile_definitions(capicola PRIVATE CAPICOLA_FB_DIFFUSER)
+endif()
+
 if(CAPICOLA_BENCH_LOG)
-    target_compile_definitions(capicola PRIVATE CAPICOLA_BENCH_LOG)
+    # The bench image also profiles: stage timings and engine counts behind
+    # CAPICOLA_PROFILE (lib/KeyframeRecorder.h, audio_engine), streamed as CSV.
+    target_compile_definitions(capicola PRIVATE CAPICOLA_BENCH_LOG CAPICOLA_PROFILE)
 endif()
 
 # ── capicola-flash-live — flash without touching the module ─────────────────

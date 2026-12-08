@@ -16,10 +16,9 @@ public:
 
     void Init()
     {
-        Tabulator<float, kSize> tab;
-        sin_   = tab.tabulate<Mirror::Odd,  Extend::Wrap >([](float x){ return sinf(x); },               0.0f, kPi);
-        quake_ = tab.tabulate<Mirror::Odd,  Extend::Clamp>(Quake{},                                      0.0f, 4.0f);
-        sinc_  = tab.tabulate<Mirror::Odd,  Extend::Clamp>([](float x){ return SincShaper{}(x, 0.25f); }, 0.0f, 8.0f);
+        sin_.Fill([](float x){ return sinf(x); },               0.0f, kPi);   // (in place: see TabulatedFunction::Fill)
+        quake_.Fill(Quake{},                                      0.0f, 4.0f);
+        sinc_.Fill([](float x){ return SincShaper{}(x, 0.25f); }, 0.0f, 8.0f);
     }
 
     inline float ReadSin(float x)   const { return sin_(x); }

@@ -1,8 +1,115 @@
 # Changelog
 
-All notable changes to Capicola. Versions follow [semver](https://semver.org);
-the version string lives in `src/main.cpp` and is stamped into the HostLink
-descriptor, so what the programmer reports is always what is running.
+## [1.3.0] — unreleased
+
+### Added
+
+- **New "pristine" quality level.** At the max value of "Quality", there is no data compression applied. At unity pitch/stretch the input is passed to the output unaltered. The top half of the "Quality" knob crossfades from the lowest amount of data compression to pristine. 
+
+- **Two new CV sources**. 
+    1. **Contour:** samples and holds the input signal's intensity whenever a slice is triggered. 
+    2. **Pulse:** A bell curve envelope triggered by slices, scaled in height by slice intensity. 
+    3. Both sources are passed through a wave folder and delay line.  
+    4. Both sources are bipolar when the wave folder is turned up.
+
+- **New default CV output config:** 
+    1. **Trig 2** is now Contour 
+    2. **Env 2** is now Pulse. 
+
+- **Two New Pages on B3:** Button 3 now rotates through four pages: *Engine Settings -> Mod Routing -> Feedback -> Mod*.
+    1. **Feedback** (purple). The left column of knobs are Comb Size, Comb Spread and Feedback Tone.
+    2. **Mod** (lime). The left column of knobs are Pulse Width, Mod Wave Fold Amount and Mod Delay Time.
+    3. On both pages the right column controls modulation to the left column. P6 selects the mod source from the same wheel as the Mod Routing page. P4 sets the mod depth. P2 selects the destination, smoothly morphing between each of the three targets and then all three.
+
+- **Stereo Mode:** P6 on the Engine Settings page now selects one of four stereo modes:
+    1. **Linked:** Each channel detects its own transients (as its always been).
+    2. **Locked:** A transient on either channel slices both channels.
+    3. **Mid/Side:** The input is converted to mid and side, each is processed on its own, and the result is converted back to left and right.
+    4. **Mono:** The left and right inputs are summed and the same signal is sent to both outputs.
+
+- **Polarity flip gesture** Holding B2 and moving "Pitch" or "Stretch" towards the center causes the polarity to flip. Keeping B2 held and gesturing the other direction flips the polarity back. 
+
+- **Each of the CV jacks is freely assignable as input/output**. Any arrangement and routing of the CV IO is possible using the web configuration tool. 
+
+- **The wheel of mod sources to choose is now:** *TKEO -> Pulse -> Contour -> CV in*. And it scales up in size if more CV inputs are added with a custom configuration. Added CV inputs are placed after Contour in the order of the jacks on the panel, left to right, top row then bottom row.
+
+- **Multi-tap comb filter**. The feedback path now has multiple delay taps with configurable spread and distribution.
+
+- **Pip on modulated knobs:** When a knob is being modulated, its ring shows the modulated value and a white pip shows the position of the knob itself.
+
+- **Control all:** When B3 is held and any of the six knobs are moved on the Mod Routing or Mod Depth page, all knobs move at the same time.  
+
+- **Easier Mod Depth Zeroing:** holding B2 and nudging any of the mod depth knobs towards their center now snaps to zero.
+
+### Changed
+
+- **"Secondary" page is now called "Engine Settings".**
+
+- **Feedback Tone moved to the Feedback page:** 
+
+- **Mod Routing page colors:** The buttons on the Mod Routing page are now red instead of blue. On the wheel of mod sources, TKEO is now red instead of orange, and Pulse is orange.
+
+- **Feedback gain range:** With the Feedback knob at noon, the feedback loop now has a gain of 1. Past noon the gain goes up to 2. Note that the feedback tone and comb settings have a large influence on the overall level of the feedback.
+
+- **Drive and Character are level matched:** The output level is uniform at different Drive and Character settings.
+
+- **Smoothed controls:** Changes to every continuous control are now smoothed, whether they come from a knob or from CV.
+
+- **6pm pips:** The 6pm pip LEDs now show slices, Contour, TKEO and Pulse. (used to be input and output env follower as per silkscreen labels)
+
+- **Trig In threshold:** Trig In now triggers a slice when its voltage rises above 2 V, and is ready for the next slice once the voltage falls below 1 V. In 1.1 these were about 4 V and 2 V.
+
+- **Smoothing default:** The default value of Smoothing on the Engine Settings page is now 48 Hz. It was 34 Hz. This means the envelope follower is bit more responsive by default
+
+- **Minimum time between slices:** Slices triggered by the transient detector are now at least 23 ms apart.
+
+- **Alchemy SDK:** Updated from 0.12.0 to 0.13.0.
+
+### Fixed
+
+- **Clicks:** Fixed clicks caused by crossfades that were cut short. Every crossfade now runs its full length.
+
+- **Failed saves:** When a save fails, the module no longer shows the confirmation flash, and the previous save is kept.
+
+- **README:** Corrected to say that the front USB-C port does not power the module while flashing.
+
+### Broken
+
+- Saved presets from earlier versions won't load. To update means losing all previous saved configurations. This will never be the case again, but sadly it was unavoidable. 
+
+Thanks to Luke of Hermetic Modular for creating such a great system of fully reassignable CV jacks, faster editing from the web programmer, the fixes for stereo slices, polarity flip, saving and Trig In, and SDK 0.13. Thanks to nstarke for the README fixes. Happy holidays :D
+
+
+## [1.2.0] — 2026-10-15
+
+### Changed
+
+- **Alchemy SDK:** Updated from 0.10.0 to 0.12.0.
+    1. **Knobs:** The knob readings are now filtered, and a knob holds its value until it is moved. Values no longer drift with noise.
+    2. **CV calibration:** A stored CV calibration that fails the new checks is not used. The CV jacks then use the default scaling until the module is recalibrated.
+    3. **Jack names:** The web programmer now names each jack by what it is currently set to do, and updates the name when that setting changes.
+
+- **Control names in the web programmer:**
+    1. The buttons are now called "Page", "Slice / Flip" and "Page / Shift" instead of B1, B2 and B3.
+    2. The Mod Depth knobs are now called "Pitch Mod Depth", "Stretch Mod Depth" and so on.
+    3. The Mod Routing knobs are now called "Pitch Mod Source", "Stretch Mod Source" and so on.
+    4. When Trig 1 and Env 1 are set as inputs, they are now called "CV 2 / Trig 1" and "CV 3 / Env 1".
+
+- **Pages in the web programmer:** Every page now has its own color and an "About this page" text. Primary is now orange and Mod Depth is now pink. Before, both were gold. The Mod Routing and Secondary pages are now shown as settings pages on the web programmer's drawing of the panel.
+
+- **Stretch display:** The web programmer now shows Stretch as Reverse, Freeze or Forward instead of a percentage.
+
+- **Links between related settings:** In the web programmer, each option now links to the control it acts on, and that control links back. Shift Snap Target links to B3 and the presets, and the jack options link to their jacks. Smoothing links to Threshold, Drive and Character link to each other, Feedback Tone links to Feedback, and Mix links to the outputs.
+
+- **Gestures in the guide:** The Gestures section of the guide now lists save, load, factory reset, polarity flip, Shift snap and slice, with the buttons and hold times for each.
+
+- **Help text in the web programmer:** The help text now includes hold times, pulse widths, pip assignments, detents and the jack defaults. In 1.1.0 these were only on the manual page.
+
+- **Buttons section:** The Buttons section is now shorter. Each button is described in one sentence, and each gesture has a short description and its details.
+
+- **"Reading the Panel":** The "Reading the Panel" section is back in the Gestures tab of the manual and in the guide of the web programmer. It explains the button colors of each page, B2 going dark for a moment on a slice, the white confirmation flashes and what the 6pm pips show.
+
+Thanks to Luke of Hermetic Modular for PR #1 and for SDK 0.12.
 
 ## [1.1.0] — 2026-10-08
 
