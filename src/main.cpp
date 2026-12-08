@@ -837,7 +837,7 @@ static char DSY_SDRAM_BSS hostRefresh   [64 * 1024];   // a refresh rebuilds int
 void DescribeJacks(hostlink::Host& host, const jacks::Options& o);
 
 hostlink::Host host(presets, "capicola", "Capicola",
-                           "1.3.0-exp", CAPICOLA_GIT_HASH);
+                           "1.3.0", CAPICOLA_GIT_HASH);
 
 /* src/capicola_manual.cpp — attaches the firmware-authored manual (prose,
  * jacks, buttons) to the descriptor. Called before BootLoad() brings USB up. */
